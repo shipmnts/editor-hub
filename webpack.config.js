@@ -1,132 +1,63 @@
 const path = require("path");
-// const UglifyJsPlugin = require("uglifyjs-webpack-plugin");
-const MiniCssExtractPlugin = require("mini-css-extract-plugin");
-// const OptimizeCSSAssetsPlugin = require("optimize-css-assets-webpack-plugin");
+const MinimizerPlugin = require("minimizer-webpack-plugin");
+
+const babel = {
+  loader: "babel-loader",
+  options: { presets: ["@babel/preset-env", "@babel/preset-react"] },
+};
+
 module.exports = {
-  mode: "production", // Change to 'development' if you want development mode
-  entry: "./index.js", // Entry point of your library
+  mode: "production",
+  entry: "./index.js",
   output: {
-    path: path.resolve(__dirname, "dist"), // Output directory
-    filename: "index.js", // Output file name
-    libraryTarget: "umd", // Universal Module Definition
-    library: "bob", // Name of your library
-    umdNamedDefine: true,
+    path: path.resolve(__dirname, "dist"),
+    filename: "index.js",
+    library: { name: "bob", type: "umd", umdNamedDefine: true },
+    globalObject: "this",
+    // Same as webpack 4: asset URLs stay relative to the bundle instead of being computed at runtime.
+    publicPath: "",
+    assetModuleFilename: "[hash][ext]",
   },
   watchOptions: {
-    aggregateTimeout: 300, // Delay before rebuilding (in ms)
-    poll: 1000,            // Use polling for file changes (in ms)
-    ignored: /node_modules/ // Ignore node_modules to improve performance
+    aggregateTimeout: 300,
+    poll: 1000,
+    ignored: /node_modules/,
   },
   module: {
     rules: [
-      {
-        test: /\.js$/, // Transpile JavaScript files
-        exclude: /node_modules/,
-        use: {
-          loader: "babel-loader", // Use babel-loader for transpiling
-          options: {
-            presets: ["@babel/preset-env", "@babel/preset-react"], // Presets for babel
-          },
-        },
-      },
-      {
-        test: /\.jsx$/, // Transpile JSX files
-        exclude: /node_modules/,
-        use: {
-          loader: "babel-loader", // Use babel-loader for transpiling
-          options: {
-            presets: ["@babel/preset-env", "@babel/preset-react"], // Presets for babel
-          },
-        },
-      },
-
+      // Some ESM packages import without file extensions; webpack 5 would otherwise require them.
+      { test: /\.m?js$/, resolve: { fullySpecified: false } },
+      { test: /\.(js|jsx)$/, exclude: /node_modules/, use: babel },
       {
         test: /\.scss$/,
-        use: [
-          // MiniCssExtractPlugin.loader,
-          "css-loader",
-          "resolve-url-loader",
-          {
-            loader: "sass-loader",
-            options: {
-              sourceMap: true,
-              sourceMapContents: false,
-            },
-          },
-        ],
+        use: ["css-loader", "resolve-url-loader", { loader: "sass-loader", options: { sourceMap: true } }],
       },
       {
         test: /\.(jpg|png|gif)$/i,
         include: /src/,
-        use: [
-          {
-            loader: "url-loader",
-            options: {
-              limit: 8192,
-            },
-          },
-        ],
+        type: "asset",
+        parser: { dataUrlCondition: { maxSize: 8192 } },
       },
-      {
-        test: /\.js$/,
-        exclude: /(node_modules)/,
-        include: [
-          path.resolve(__dirname, "src/"),
-          /\/node_modules\/quill-emoji/,
-          /\/node_modules\/parchment/,
-        ],
-        use: {
-          loader: "babel-loader",
-          options: {
-            presets: [
-              [
-                "@babel/env",
-                {
-                  targets: {
-                    browsers: [
-                      "last 2 Chrome major versions",
-                      "last 2 Firefox major versions",
-                      "last 2 Safari major versions",
-                      "last 2 Edge major versions",
-                      "last 2 iOS major versions",
-                      "last 2 ChromeAndroid major versions",
-                    ],
-                  },
-                },
-              ],
-            ],
-          },
-        },
-      },
-      {
-        test: /\.css$/,
-        use: ["style-loader", "css-loader"],
-      },
-      {
-        test: /\.(ts|tsx)$/, // Transpile TypeScript files
-        exclude: /node_modules/,
-        use: {
-          loader: "ts-loader", // Use ts-loader for transpiling TypeScript
-        },
-      },
-      {
-        test: /\.(html|svg)$/,
-        use: [
-          {
-            loader: "html-loader",
-            options: {
-              minimize: true,
-            },
-          },
-        ],
-      },
+      { test: /\.css$/, use: ["style-loader", "css-loader"] },
+      { test: /\.(ts|tsx)$/, exclude: /node_modules/, use: "ts-loader" },
+      { test: /\.(html|svg)$/, use: [{ loader: "html-loader", options: { minimize: true } }] },
     ],
   },
   externals: {
-    react: "react", // Do not bundle React
-    "react-dom": "react-dom", // Do not bundle ReactDOM
+    react: "react",
+    "react-dom": "react-dom",
   },
-  resolve: {
-    extensions: [".js", ".jsx", ".ts"], // Resolve .js and .jsx extensions
+  resolve: { extensions: [".js", ".jsx", ".ts"] },
+  optimization: {
+    minimizer: [
+      // Keep third-party license comments inside the bundle, as webpack 4 did, so apps that bundle
+      // editor-hub carry them into their own builds instead of losing a separate LICENSE.txt file.
+      new MinimizerPlugin({
+        minify: MinimizerPlugin.terserMinify,
+        minimizerOptions: { compress: { passes: 2 } },
+        extractComments: false,
+      }),
+    ],
   },
+  performance: { hints: false },
 };
