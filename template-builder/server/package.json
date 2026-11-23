@@ -1,0 +1,4 @@
+{
+  "main": "../../dist/template-builder/server.cjs",
+  "types": "../../dist/template-builder/server.d.ts"
+}

@@ -3,12 +3,32 @@
   "version": "1.0.6",
   "description": "Description of your library",
   "main": "dist/index.js",
-  "module": "dist/index.esm.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./template-builder": {
+      "types": "./dist/template-builder/index.d.ts",
+      "import": "./dist/template-builder/index.mjs",
+      "require": "./dist/template-builder/index.cjs"
+    },
+    "./template-builder/style.css": "./dist/template-builder/style.css",
+    "./template-builder/docx-page.js": "./dist/template-builder/docx-page.js",
+    "./template-builder/print-page.js": "./dist/template-builder/print-page.js",
+    "./template-builder/server": {
+      "types": "./dist/template-builder/server.d.ts",
+      "require": "./dist/template-builder/server.cjs"
+    },
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "clean": "rimraf dist",
-    "build": "yarn clean && webpack --mode production",
+    "build": "yarn clean && webpack --mode production && yarn build:types && node scripts/dist-manifest.mjs write",
+    "check:dist": "node scripts/dist-manifest.mjs check",
+    "playground": "webpack serve --config webpack.playground.js",
+    "build:types": "tsc -p tsconfig.template-builder.json --emitDeclarationOnly",
     "start": "webpack-dev-server --open --mode development",
-    "watch": "webpack --watch --mode development"
+    "watch": "webpack --watch --mode development",
+    "test": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/",
+    "test:server": "webpack --mode production --config-name template-builder-server --config-name template-builder-css && node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/template-builder/server.test.mts"
   },
   "repository": {
     "type": "git",
@@ -32,9 +52,11 @@
     "@babel/preset-env": "^7.0.0",
     "@babel/preset-react": "^7.0.0",
     "@babel/register": "^7.10.1",
+    "@puckeditor/core": "0.23.0",
     "@ssumo/quill-resize-module": "^1.0.1",
     "@types/quill": "^2.0.14",
-    "@types/react": "^16.8.0",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
     "ava": "^5.3.1",
     "babel-loader": "^9.2.1",
     "concurrently": "^6.3.0",
@@ -45,6 +67,7 @@
     "mini-css-extract-plugin": "^2.10.2",
     "minimizer-webpack-plugin": "^5.14.0",
     "parchment": "^1.1.4",
+    "qrcode-generator": "1.4.4",
     "quill": "^2.0.0-dev.3",
     "resolve-url-loader": "^5.0.0",
     "rimraf": "^5.0.10",
@@ -62,5 +85,8 @@
     "require": [
       "@babel/register"
     ]
+  },
+  "dependencies": {
+    "docx": "9.14.0"
   }
 }

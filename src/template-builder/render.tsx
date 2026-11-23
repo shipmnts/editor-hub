@@ -1,0 +1,274 @@
+import type { TableEdit } from "./grid";
+import type { FormatOptions } from "./formats";
+import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
+import { evaluateFormula, formulaRefs } from "./formula";
+import type { CmsComponentData, CmsPagePart, CmsPreviewUser, CmsValues } from "./types";
+import {
+  describeGroup,
+  evaluateGroup,
+  formatFormulaResult,
+  converterFor,
+  formatValue,
+  hasConditions,
+  isEmpty,
+  PRINT_ON,
+  splitTokens,
+  variableLabel,
+  type RenderMode,
+  type Rules,
+  type ValueFormat,
+  type VariableIndex,
+} from "./values";
+
+// annex: this part of the table is its note in the body ("as per Annexure A") or the table on an annexure page.
+// chunk: which column part of a too-wide table this is (see wideChunks in table.tsx).
+export type TableSlice = {
+  from: number;
+  to: number;
+  continued: boolean;
+  continues: boolean;
+  annex?: { letter: string; role: "note" | "in_place" | "annex"; first?: boolean };
+  chunk?: number;
+};
+
+export type RenderState = {
+  mode: RenderMode;
+  values: CmsValues;
+  index: VariableIndex;
+  invalid: string[];
+  user?: CmsPreviewUser;
+  parts: { headers: CmsPagePart[]; footers: CmsPagePart[] };
+  page?: { number: number; total: number };
+  slices?: Record<string, TableSlice>;
+  // Inside the paginated preview the pager places headers, footers, bands and pinned items itself.
+  paginated?: boolean;
+  content?: CmsComponentData[];
+  guides?: boolean;
+  // Letter head picked at print time; overrides the template's header part.
+  letterHead?: string;
+  // The page's width between the margins and its base text size, for tables that shrink to fit.
+  printable_mm?: number;
+  base_pt?: number;
+  // Uploaded images by asset id.
+  assets?: Record<string, string>;
+  // Required record fields; an empty one shows in orange in the preview.
+  required?: string[];
+};
+
+// Set by the builder's canvas: lets a block take clicks on its own parts (a table's cells), which Puck otherwise
+// keeps for selecting and dragging the block.
+export type CanvasApi = {
+  // Lets the element's children take clicks (table cells); drag still moves the block.
+  attach: (el: HTMLElement) => (() => void) | undefined;
+  // For handles and menus: clicks and drags stay with the element and never move the block.
+  attachHandle: (el: HTMLElement) => (() => void) | undefined;
+  select: (id: string) => void;
+  // One undo step each.
+  editTable: (tableId: string, edit: TableEdit) => void;
+  patchProps: (id: string, patch: Record<string, unknown>) => void;
+  // A change worked out from the block's saved props (on the canvas a slot is a render function, not its blocks).
+  editProps: (id: string, edit: (props: Record<string, unknown>) => Record<string, unknown> | null) => void;
+  // A new block (with its defaults) in a slot of the block `ownerId`, selected; returns its id.
+  insertIn: (ownerId: string, slot: string, index: number, type: string, props?: Record<string, unknown>) => string | undefined;
+  // A new block right after the block `id`, in the same place (page, Header, Footer or column), selected.
+  insertAfter: (id: string, type: string, props?: Record<string, unknown>) => string | undefined;
+};
+export const CanvasContext = createContext<CanvasApi | null>(null);
+
+export const EMPTY_PARTS = { headers: [] as CmsPagePart[], footers: [] as CmsPagePart[] };
+
+export const RenderContext = createContext<RenderState>({
+  mode: "names",
+  values: {},
+  index: {},
+  invalid: [],
+  parts: EMPTY_PARTS,
+});
+
+export const useRenderState = () => useContext(RenderContext);
+
+export type Size = "S" | "M" | "L" | "XL";
+export type Align = "left" | "center" | "right";
+export type BlockStyle = {
+  size?: Size;
+  bold?: boolean;
+  align?: Align;
+  color?: string;
+  fill?: string;
+  border?: "none" | "box" | "top" | "bottom";
+  padding_mm?: number;
+  space_after_mm?: number;
+  keep_together?: boolean;
+};
+
+export const SIZE_EM: Record<Size, number> = { S: 0.85, M: 1, L: 1.3, XL: 1.75 };
+
+export function styleCss(style: BlockStyle = {}): CSSProperties {
+  const css: CSSProperties = {};
+  if (style.size) css.fontSize = `${SIZE_EM[style.size]}em`;
+  if (style.bold) css.fontWeight = 600;
+  if (style.align) css.textAlign = style.align;
+  if (style.color) css.color = style.color;
+  if (style.fill) css.background = style.fill;
+  if (style.padding_mm) css.padding = `${style.padding_mm}mm`;
+  if (style.space_after_mm !== undefined) css.marginBottom = `${style.space_after_mm}mm`;
+  if (style.border === "box") css.border = "0.6pt solid #333";
+  if (style.border === "top") css.borderTop = "0.6pt solid #333";
+  if (style.border === "bottom") css.borderBottom = "0.6pt solid #333";
+  if (style.keep_together) css.breakInside = "avoid";
+  return css;
+}
+
+export function canSee(state: RenderState, key: string): boolean {
+  const permission = state.index[key]?.permission;
+  if (!permission || !state.user || state.mode === "names") return true;
+  return state.user.permissions.includes(permission);
+}
+
+export function Chip({ k }: { k: string }) {
+  const { index, invalid } = useRenderState();
+  const cls = `cms-chip${index[k] ? "" : " cms-chip--unknown"}${invalid.includes(k) ? " cms-chip--invalid" : ""}`;
+  return (
+    <span className={cls} title={variableLabel(index, k)}>
+      {index[k]?.label ?? k}
+    </span>
+  );
+}
+
+export function listOf(index: VariableIndex) {
+  return (key: string) => index[key]?.listKey;
+}
+
+export function FormulaChip({ expr }: { expr: string }) {
+  const { index } = useRenderState();
+  const pretty = expr.replace(/[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_.]+/g, (k) => index[k]?.label ?? k);
+  return (
+    <span className="cms-chip cms-chip--formula" title={`= ${expr}`}>
+      = {pretty}
+    </span>
+  );
+}
+
+export function TokenText({
+  text,
+  item,
+  format,
+  options,
+  mask = "mask",
+  values: scope,
+}: {
+  text: string;
+  item?: CmsValues;
+  format?: ValueFormat;
+  // Decimals, zero, case and currency conversion, applied after the format.
+  options?: FormatOptions;
+  mask?: Rules["if_cant_see"];
+  // Values to use instead of the record's, e.g. a group's items for the totals after that group.
+  values?: CmsValues;
+}) {
+  const state = useRenderState();
+  const { mode, index } = state;
+  const values = scope ?? state.values;
+  return (
+    <>
+      {splitTokens(text || "").map((part, i) => {
+        if (part.kind === "text") return <span key={i}>{part.text}</span>;
+        if (part.kind === "formula") {
+          if (mode === "names") return <FormulaChip key={i} expr={part.expr} />;
+          if (formulaRefs(part.expr).some((k) => !canSee(state, k))) return <span key={i}>{mask === "blank" ? "" : "Ø"}</span>;
+          const { value, error } = evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) });
+          if (error) return <span key={i}>#ERR</span>;
+          // A total or difference of amounts prints as an amount (currency, two decimals) like the fields it adds up.
+          const refs = formulaRefs(part.expr);
+          if (typeof value === "number" && refs.length && refs.every((k) => index[k]?.type === "amount") && !/\b(count|words|days_between|upper|convert)\(/.test(part.expr))
+            return <span key={i}>{formatValue(value, index[refs[0]], format, values, item, options)}</span>;
+          return <span key={i}>{formatFormulaResult(value)}</span>;
+        }
+        if (mode === "names") return <Chip key={i} k={part.key} />;
+        if (!canSee(state, part.key)) return <span key={i}>{mask === "blank" ? "" : "Ø"}</span>;
+        const raw = item && part.key in item ? item[part.key] : values[part.key];
+        if (isEmpty(raw) && state.required?.includes(part.key))
+          return (
+            <span key={i} className="cms-missing" title="Required: fill it on the record before printing">
+              {index[part.key]?.label ?? part.key}
+            </span>
+          );
+        return <span key={i}>{formatValue(raw, index[part.key], format, values, item, options)}</span>;
+      })}
+    </>
+  );
+}
+
+// Text with empty lines removed: a line whose fields are all empty does not print.
+export function linesWithValues(text: string, values: CmsValues, item?: CmsValues): string {
+  return text
+    .split("\n")
+    .filter((line) => {
+      const parts = splitTokens(line);
+      const fields = parts.filter((p) => p.kind === "token");
+      if (!fields.length) return true;
+      return fields.some((p) => {
+        const key = (p as { key: string }).key;
+        const v = item && key in item ? item[key] : values[key];
+        return v !== undefined && v !== null && v !== "";
+      });
+    })
+    .join("\n");
+}
+
+export function Block({
+  rules,
+  style,
+  editing,
+  usedKeys = [],
+  children,
+  className = "",
+  as = "div",
+}: {
+  rules?: Rules;
+  style?: BlockStyle;
+  editing: boolean;
+  usedKeys?: string[];
+  children: ReactNode;
+  className?: string;
+  as?: "div" | "span";
+}) {
+  const state = useRenderState();
+  const { mode, values, index, invalid, user } = state;
+  const conditional = hasConditions(rules?.show_when);
+  const ruleOk = mode === "names" || evaluateGroup(rules?.show_when, values);
+  const permissionOk = !rules?.permission || !user || mode === "names" || user.permissions.includes(rules.permission);
+  const hiddenField = rules?.if_cant_see === "hide" && usedKeys.some((k) => !canSee(state, k));
+  const visible = ruleOk && permissionOk && !hiddenField;
+  const usesInvalid = usedKeys.some((k) => invalid.includes(k));
+  const printOn = rules?.print_on && rules.print_on !== "once" ? PRINT_ON.find((p) => p.value === rules.print_on)?.label : null;
+
+  if (!visible && !editing) {
+    if (!ruleOk && rules?.otherwise) return <div className={`cms-block ${className}`}>{rules.otherwise}</div>;
+    return null;
+  }
+  const cls = ["cms-block", className, !visible ? "cms-block--hidden" : "", usesInvalid ? "cms-block--invalid" : ""].filter(Boolean).join(" ");
+  const Tag = as;
+  return (
+    <Tag className={cls} style={styleCss(style)}>
+      {editing && (conditional || printOn || rules?.permission) && (
+        <span className="cms-block__rules">
+          {conditional && (
+            <span className="cms-block__rule">
+              {ruleOk ? "Only when " : "Hidden: "}
+              {describeGroup(rules!.show_when!, index)}
+            </span>
+          )}
+          {printOn && (
+            <span className="cms-block__rule cms-block__rule--page" data-on={rules?.print_on}>
+              {printOn}
+            </span>
+          )}
+          {rules?.permission && <span className="cms-block__rule cms-block__rule--perm">Needs {rules.permission}</span>}
+        </span>
+      )}
+      {!ruleOk && editing && rules?.otherwise ? <span className="cms-block__otherwise">Otherwise: {rules.otherwise}</span> : null}
+      {children}
+    </Tag>
+  );
+}

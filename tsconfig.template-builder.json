@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "es2020",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "declaration": true,
+    "rootDir": "src/template-builder",
+    "outDir": "dist/template-builder",
+    "lib": ["es2020", "dom"]
+  },
+  "include": ["src/template-builder/**/*.ts", "src/template-builder/**/*.tsx"],
+  "exclude": ["**/__tests__/**"]
+}

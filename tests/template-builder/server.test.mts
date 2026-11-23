@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
+import test from "node:test";
+
+// Needs the built server entry (yarn test:server builds it) and React (a peer dependency). Skipped when either is
+// missing, e.g. in a checkout without React installed.
+const require = createRequire(import.meta.url);
+const bundle = new URL("../../dist/template-builder/server.cjs", import.meta.url).pathname;
+let server: any = null;
+let why = "";
+try {
+  if (!existsSync(bundle)) why = "dist/template-builder/server.cjs is not built";
+  else server = require(bundle);
+} catch (e) {
+  why = `cannot load the server entry: ${(e as Error).message.split("\n")[0]}`;
+}
+const opts = { skip: server ? false : why };
+
+const design = {
+  engine: "puck",
+  engine_version: "0.23.0",
+  content: {
+    root: { props: { paper: "A4", orientation: "landscape", margin_mm: 10 } },
+    content: [
+      { type: "Header", props: { id: "h", items: [{ type: "Text", props: { id: "ht", text: "ACME ORDERS", rules: { print_on: "every" } } }], divider: "none", style: {}, rules: { print_on: "every" } } },
+      { type: "Text", props: { id: "t1", text: "Order {order.number}", rich: true, hide_empty_lines: false, style: {}, rules: { print_on: "once" } } },
+      { type: "Text", props: { id: "t2", text: "Hidden", style: {}, rules: { print_on: "once", show_when: { match: "all", rules: [{ key: "order.number", op: "is_empty" }] } } } },
+      {
+        type: "Table",
+        props: {
+          id: "items",
+          format: "rows",
+          header_rows: 1,
+          repeat_list: "order.items",
+          repeat_from: 1,
+          repeat_to: 1,
+          grid: { columns: 2, rows: [{ cells: ["Item", "Qty"] }, { cells: ["{item.name}", "{item.qty}"] }], merges: [{ r: 0, c: 0, rs: 1, cs: 1 }] },
+          only_where: { match: "all", rules: [] },
+          borders: "all",
+          widths: "",
+          rules: { print_on: "once" },
+        },
+      },
+      { type: "Columns2", props: { id: "c2", layout: "3/7", widths: "", gap_mm: 3, valign: "top", lines: "between", col1: [{ type: "Text", props: { id: "l", text: "Left" } }], col2: [{ type: "Text", props: { id: "r", text: "Right" } }], col3: [], col4: [], style: {}, rules: { print_on: "once" } } },
+    ],
+  },
+};
+const values = { "order.number": "SO-1", "order.items": [{ "item.name": "Bolts", "item.qty": 40 }, { "item.name": "Nuts", "item.qty": 60 }] };
+
+test("renders a design to a printable HTML document without a DOM", opts, () => {
+  assert.equal(typeof (globalThis as any).document, "undefined");
+  assert.equal(readFileSync(bundle, "utf8").includes("@puckeditor"), false);
+  const html: string = server.renderHtml(design, values, { css: ".cms-page{}" });
+  assert.match(html, /^<!doctype html>/);
+  assert.match(html, /@page\{size:297mm 210mm;margin:10mm\}/);
+  const text = html.replace(/<[^>]+>/g, "");
+  assert.match(text, /ACME ORDERS/);
+  assert.match(text, /Order SO-1/);
+  assert.doesNotMatch(text, /Hidden/);
+  assert.equal((html.match(/data-row=/g) || []).length, 2);
+  assert.match(html, /Bolts/);
+  assert.match(html, /width:30%/);
+  assert.doesNotMatch(html, /cms-chip|data-puck/);
+});
+
+test("a fragment has no html shell; old merged-cell designs still render", opts, () => {
+  const frag: string = server.renderHtml(design, values, { fragment: true });
+  assert.doesNotMatch(frag, /<html/);
+  assert.equal("merges" in server.migrateDesign(design).content.content[3].props.grid, false);
+});
+
+test("with a page plan, each planned page prints as one sheet with its bands", opts, () => {
+  const plan = {
+    bodyEnd: 1,
+    pages: [
+      { items: [{ id: "t1" }, { id: "items", slice: { from: 0, to: 1, continued: false, continues: true } }] },
+      { items: [{ id: "items", slice: { from: 1, to: 2, continued: true, continues: false } }, { id: "c2" }, { id: "gone" }] },
+    ],
+  };
+  const html: string = server.renderHtml(design, values, { css: "", plan });
+  const pages = html.split('class="cms-page cms-page--paged"').slice(1);
+  assert.equal(pages.length, 2);
+  assert.match(html, /@page\{size:297mm 210mm;margin:0\}/);
+  assert.match(html, /break-after:page/);
+  for (const page of pages) assert.match(page, /ACME ORDERS/);
+  assert.match(pages[0], /Bolts/);
+  assert.doesNotMatch(pages[0], /Nuts/);
+  assert.match(pages[1], /Nuts/);
+  assert.match(pages[1], /Right/);
+});
+
+test("record values are escaped, never run or re-read as tokens", opts, () => {
+  const evil = { "order.number": '<script>alert(1)</script> ${1+1} {order.number} "quoted"', "order.items": [{ "item.name": "<img src=x onerror=alert(1)>", "item.qty": 1 }] };
+  const html: string = server.renderHtml(design, evil, { css: "", title: "</title><script>x()</script>" });
+  assert.doesNotMatch(html, /<script>/);
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(html, /\$\{1\+1\}/);
+  assert.match(html, /&lt;\/script&gt; \$\{1\+1\} \{order\.number\} &quot;quoted&quot;/);
+});
+
+test("the CSS and the printed HTML load nothing from another domain and run no script", opts, () => {
+  const css = readFileSync(new URL("../../dist/template-builder/style.css", import.meta.url), "utf8");
+  for (const file of ["index.mjs", "index.cjs", "server.cjs"])
+    assert.doesNotMatch(readFileSync(new URL(`../../dist/template-builder/${file}`, import.meta.url), "utf8"), /@import\s+(url\()?\\?["']https?:/i, file);
+  assert.doesNotMatch(css, /@import\s+(url\()?["']?https?:/i);
+  assert.doesNotMatch(css, /url\(\s*["']?https?:/i);
+  const html: string = server.renderHtml(design, values);
+  assert.doesNotMatch(html, /<script|javascript:|\son[a-z]+=|<iframe|<link\b|<base\b|http-equiv/i);
+  // Only XML namespace names (never fetched) may look like URLs.
+  const urls = (html.match(/https?:\/\/[^\s"')]+/g) || []).filter((u) => !u.startsWith("http://www.w3.org/"));
+  assert.deepEqual(urls, []);
+});
+
+test("a record picker prints only the items picked; the page setup is on the markup for the Word script", opts, () => {
+  const picked = {
+    ...design,
+    content: { ...design.content, root: { props: { ...design.content.root.props, print_options: [{ id: "pick", label: "Items", type: "record_picker", source: "order.items" }] } } },
+  };
+  const all: string = server.renderHtml(picked, values, { css: "" });
+  assert.match(all, /Bolts/);
+  assert.match(all, /Nuts/);
+  const one: string = server.renderHtml(picked, values, { css: "", printOptions: { pick: [1] } });
+  assert.doesNotMatch(one, /Bolts/);
+  assert.match(one, /Nuts/);
+  const setup = JSON.parse((one.match(/data-cms-page="([^"]+)"/)![1]).replace(/&quot;/g, '"'));
+  assert.deepEqual({ paper: setup.paper, orientation: setup.orientation, margin_mm: setup.margin_mm }, { paper: "A4", orientation: "landscape", margin_mm: 10 });
+});
+
+test("the Word script for the print service has no React, no Puck and no network calls", opts, () => {
+  const js = readFileSync(new URL("../../dist/template-builder/docx-page.js", import.meta.url), "utf8");
+  assert.match(js, /cmsTemplateDocx/);
+  assert.doesNotMatch(js, /puckeditor|react-dom|XMLHttpRequest|\bfetch\(|WebSocket|sendBeacon/);
+});
+
+// docgen inlines print-page.js in the page it gives Grover, so it must carry its own React and close no <script> tag.
+test("the print page for docgen's Grover carries React, no Puck, no network calls and no closing script tag", () => {
+  const js = readFileSync(new URL("../../dist/template-builder/print-page.js", import.meta.url), "utf8");
+  assert.match(js, /cmsDone/);
+  assert.match(js, /cms-input/);
+  assert.match(js, /reactjs\.org/);
+  assert.doesNotMatch(js, /puckeditor|XMLHttpRequest|\bfetch\(|WebSocket|sendBeacon|<\/script/i);
+});
+
+test("rule evaluator: every operator, AND / OR groups, missing values, unknown operators", opts, () => {
+  const { evaluateCondition: c, evaluateGroup: g } = server;
+  const v = { mode: "ocean", n: 12, empty: "", yes: true, word: "Yes", list: [1] };
+  assert.equal(c({ key: "mode", op: "is", value: "OCEAN" }, v), true);
+  assert.equal(c({ key: "mode", op: "is_not", value: "air" }, v), true);
+  assert.equal(c({ key: "mode", op: "in", value: "air, ocean" }, v), true);
+  assert.equal(c({ key: "mode", op: "in", value: "air, road" }, v), false);
+  assert.equal(c({ key: "empty", op: "is_empty" }, v), true);
+  assert.equal(c({ key: "missing", op: "is_empty" }, v), true);
+  assert.equal(c({ key: "list", op: "is_not_empty" }, v), true);
+  assert.equal(c({ key: "n", op: "greater_than", value: "10" }, v), true);
+  assert.equal(c({ key: "n", op: "less_than", value: "10" }, v), false);
+  assert.equal(c({ key: "yes", op: "is_true" }, v), true);
+  assert.equal(c({ key: "word", op: "is_true" }, v), true);
+  assert.equal(c({ key: "missing", op: "is_false" }, v), true);
+  // Missing facts: not more or less than anything, "is not" holds, "is" does not.
+  assert.equal(c({ key: "missing", op: "less_than", value: "5" }, v), false);
+  assert.equal(c({ key: "empty", op: "greater_than", value: "-1" }, v), false);
+  assert.equal(c({ key: "missing", op: "is_not", value: "x" }, v), true);
+  assert.equal(c({ key: "missing", op: "is", value: "x" }, v), false);
+  assert.equal(c({ key: "mode", op: "matches_regex", value: ".*" } as never, v), false);
+  // A condition with no field is "always".
+  assert.equal(c({ key: "", op: "is", value: "x" }, v), true);
+  const yes = { key: "mode", op: "is", value: "ocean" };
+  const no = { key: "mode", op: "is", value: "air" };
+  assert.equal(g({ match: "all", rules: [yes, no] }, v), false);
+  assert.equal(g({ match: "any", rules: [yes, no] }, v), true);
+  assert.equal(g({ match: "all", rules: [] }, v), true);
+  assert.equal(g(undefined, v), true);
+  // Item fields win over record fields inside a repeating row.
+  assert.equal(c({ key: "mode", op: "is", value: "air" }, v, { mode: "air" }), true);
+});
+
+test("a column's own fill, box, padding and alignment print; the other columns keep the row's look", opts, () => {
+  const cols = {
+    engine: "puck",
+    content: {
+      root: { props: {} },
+      content: [
+        {
+          type: "Columns3",
+          props: {
+            id: "c3",
+            layout: "3",
+            widths: "",
+            gap_mm: 3,
+            valign: "top",
+            lines: "none",
+            col_styles: [null, { fill: "#f2f3f5", border: "box", padding_mm: 2, valign: "middle" }],
+            col1: [{ type: "Text", props: { id: "a", text: "A" } }],
+            col2: [{ type: "Text", props: { id: "b", text: "B" } }],
+            col3: [{ type: "Text", props: { id: "c", text: "C" } }],
+            col4: [],
+            col5: [],
+            col6: [],
+            style: {},
+            rules: { print_on: "once" },
+          },
+        },
+      ],
+    },
+  };
+  const html: string = server.renderHtml(cols, {}, { fragment: true });
+  const tds = html.match(/<td class="cms-cols__col"[^>]*>/g) || [];
+  assert.equal(tds.length, 3);
+  assert.match(tds[1], /vertical-align:middle/);
+  assert.match(tds[1], /padding-left:2mm;padding-right:2mm;padding-top:2mm;padding-bottom:2mm/);
+  assert.match(tds[1], /border:var\(--cms-box-border, 0.6pt\) solid #333/);
+  assert.match(tds[1], /background:#f2f3f5/);
+  assert.doesNotMatch(tds[0] + tds[2], /background|border:/);
+});

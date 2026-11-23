@@ -1,0 +1,38 @@
+# Template builder checks on every pull request that touches it: the tests, and that the committed dist/ was built
+# from the sources in the same pull request.
+name: Template builder
+
+on:
+  pull_request:
+    paths:
+      - "src/template-builder/**"
+      - "tests/**"
+      - "dist/template-builder/**"
+      - "dist-manifest.json"
+      - "scripts/**"
+      - "webpack/**"
+      - "webpack.config.js"
+      - "package.json"
+      - "yarn.lock"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Node's test runner strips TypeScript types from Node 22.18 on.
+          node-version: "22"
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - name: dist/ matches its sources
+        run: yarn check:dist
+      # React is a peer dependency; the server and component tests need it, so it is added for this run only.
+      - name: React for the tests
+        run: yarn add --dev --exact react@18.3.1 react-dom@18.3.1
+      - name: Tests
+        run: yarn test

@@ -1,0 +1,5 @@
+{
+  "main": "../dist/template-builder/index.cjs",
+  "module": "../dist/template-builder/index.mjs",
+  "types": "../dist/template-builder/index.d.ts"
+}

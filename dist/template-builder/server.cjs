@@ -1,0 +1,7255 @@
+/******/ (() => { // webpackBootstrap
+/******/ 	var __webpack_modules__ = ({
+
+/***/ 873
+(module, exports) {
+
+var __WEBPACK_AMD_DEFINE_FACTORY__, __WEBPACK_AMD_DEFINE_ARRAY__, __WEBPACK_AMD_DEFINE_RESULT__;//---------------------------------------------------------------------
+//
+// QR Code Generator for JavaScript
+//
+// Copyright (c) 2009 Kazuhiko Arase
+//
+// URL: http://www.d-project.com/
+//
+// Licensed under the MIT license:
+//  http://www.opensource.org/licenses/mit-license.php
+//
+// The word 'QR Code' is registered trademark of
+// DENSO WAVE INCORPORATED
+//  http://www.denso-wave.com/qrcode/faqpatent-e.html
+//
+//---------------------------------------------------------------------
+
+var qrcode = function() {
+
+  //---------------------------------------------------------------------
+  // qrcode
+  //---------------------------------------------------------------------
+
+  /**
+   * qrcode
+   * @param typeNumber 1 to 40
+   * @param errorCorrectionLevel 'L','M','Q','H'
+   */
+  var qrcode = function(typeNumber, errorCorrectionLevel) {
+
+    var PAD0 = 0xEC;
+    var PAD1 = 0x11;
+
+    var _typeNumber = typeNumber;
+    var _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+    var _modules = null;
+    var _moduleCount = 0;
+    var _dataCache = null;
+    var _dataList = [];
+
+    var _this = {};
+
+    var makeImpl = function(test, maskPattern) {
+
+      _moduleCount = _typeNumber * 4 + 17;
+      _modules = function(moduleCount) {
+        var modules = new Array(moduleCount);
+        for (var row = 0; row < moduleCount; row += 1) {
+          modules[row] = new Array(moduleCount);
+          for (var col = 0; col < moduleCount; col += 1) {
+            modules[row][col] = null;
+          }
+        }
+        return modules;
+      }(_moduleCount);
+
+      setupPositionProbePattern(0, 0);
+      setupPositionProbePattern(_moduleCount - 7, 0);
+      setupPositionProbePattern(0, _moduleCount - 7);
+      setupPositionAdjustPattern();
+      setupTimingPattern();
+      setupTypeInfo(test, maskPattern);
+
+      if (_typeNumber >= 7) {
+        setupTypeNumber(test);
+      }
+
+      if (_dataCache == null) {
+        _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
+      }
+
+      mapData(_dataCache, maskPattern);
+    };
+
+    var setupPositionProbePattern = function(row, col) {
+
+      for (var r = -1; r <= 7; r += 1) {
+
+        if (row + r <= -1 || _moduleCount <= row + r) continue;
+
+        for (var c = -1; c <= 7; c += 1) {
+
+          if (col + c <= -1 || _moduleCount <= col + c) continue;
+
+          if ( (0 <= r && r <= 6 && (c == 0 || c == 6) )
+              || (0 <= c && c <= 6 && (r == 0 || r == 6) )
+              || (2 <= r && r <= 4 && 2 <= c && c <= 4) ) {
+            _modules[row + r][col + c] = true;
+          } else {
+            _modules[row + r][col + c] = false;
+          }
+        }
+      }
+    };
+
+    var getBestMaskPattern = function() {
+
+      var minLostPoint = 0;
+      var pattern = 0;
+
+      for (var i = 0; i < 8; i += 1) {
+
+        makeImpl(true, i);
+
+        var lostPoint = QRUtil.getLostPoint(_this);
+
+        if (i == 0 || minLostPoint > lostPoint) {
+          minLostPoint = lostPoint;
+          pattern = i;
+        }
+      }
+
+      return pattern;
+    };
+
+    var setupTimingPattern = function() {
+
+      for (var r = 8; r < _moduleCount - 8; r += 1) {
+        if (_modules[r][6] != null) {
+          continue;
+        }
+        _modules[r][6] = (r % 2 == 0);
+      }
+
+      for (var c = 8; c < _moduleCount - 8; c += 1) {
+        if (_modules[6][c] != null) {
+          continue;
+        }
+        _modules[6][c] = (c % 2 == 0);
+      }
+    };
+
+    var setupPositionAdjustPattern = function() {
+
+      var pos = QRUtil.getPatternPosition(_typeNumber);
+
+      for (var i = 0; i < pos.length; i += 1) {
+
+        for (var j = 0; j < pos.length; j += 1) {
+
+          var row = pos[i];
+          var col = pos[j];
+
+          if (_modules[row][col] != null) {
+            continue;
+          }
+
+          for (var r = -2; r <= 2; r += 1) {
+
+            for (var c = -2; c <= 2; c += 1) {
+
+              if (r == -2 || r == 2 || c == -2 || c == 2
+                  || (r == 0 && c == 0) ) {
+                _modules[row + r][col + c] = true;
+              } else {
+                _modules[row + r][col + c] = false;
+              }
+            }
+          }
+        }
+      }
+    };
+
+    var setupTypeNumber = function(test) {
+
+      var bits = QRUtil.getBCHTypeNumber(_typeNumber);
+
+      for (var i = 0; i < 18; i += 1) {
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+        _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
+      }
+
+      for (var i = 0; i < 18; i += 1) {
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+        _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
+      }
+    };
+
+    var setupTypeInfo = function(test, maskPattern) {
+
+      var data = (_errorCorrectionLevel << 3) | maskPattern;
+      var bits = QRUtil.getBCHTypeInfo(data);
+
+      // vertical
+      for (var i = 0; i < 15; i += 1) {
+
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+
+        if (i < 6) {
+          _modules[i][8] = mod;
+        } else if (i < 8) {
+          _modules[i + 1][8] = mod;
+        } else {
+          _modules[_moduleCount - 15 + i][8] = mod;
+        }
+      }
+
+      // horizontal
+      for (var i = 0; i < 15; i += 1) {
+
+        var mod = (!test && ( (bits >> i) & 1) == 1);
+
+        if (i < 8) {
+          _modules[8][_moduleCount - i - 1] = mod;
+        } else if (i < 9) {
+          _modules[8][15 - i - 1 + 1] = mod;
+        } else {
+          _modules[8][15 - i - 1] = mod;
+        }
+      }
+
+      // fixed module
+      _modules[_moduleCount - 8][8] = (!test);
+    };
+
+    var mapData = function(data, maskPattern) {
+
+      var inc = -1;
+      var row = _moduleCount - 1;
+      var bitIndex = 7;
+      var byteIndex = 0;
+      var maskFunc = QRUtil.getMaskFunction(maskPattern);
+
+      for (var col = _moduleCount - 1; col > 0; col -= 2) {
+
+        if (col == 6) col -= 1;
+
+        while (true) {
+
+          for (var c = 0; c < 2; c += 1) {
+
+            if (_modules[row][col - c] == null) {
+
+              var dark = false;
+
+              if (byteIndex < data.length) {
+                dark = ( ( (data[byteIndex] >>> bitIndex) & 1) == 1);
+              }
+
+              var mask = maskFunc(row, col - c);
+
+              if (mask) {
+                dark = !dark;
+              }
+
+              _modules[row][col - c] = dark;
+              bitIndex -= 1;
+
+              if (bitIndex == -1) {
+                byteIndex += 1;
+                bitIndex = 7;
+              }
+            }
+          }
+
+          row += inc;
+
+          if (row < 0 || _moduleCount <= row) {
+            row -= inc;
+            inc = -inc;
+            break;
+          }
+        }
+      }
+    };
+
+    var createBytes = function(buffer, rsBlocks) {
+
+      var offset = 0;
+
+      var maxDcCount = 0;
+      var maxEcCount = 0;
+
+      var dcdata = new Array(rsBlocks.length);
+      var ecdata = new Array(rsBlocks.length);
+
+      for (var r = 0; r < rsBlocks.length; r += 1) {
+
+        var dcCount = rsBlocks[r].dataCount;
+        var ecCount = rsBlocks[r].totalCount - dcCount;
+
+        maxDcCount = Math.max(maxDcCount, dcCount);
+        maxEcCount = Math.max(maxEcCount, ecCount);
+
+        dcdata[r] = new Array(dcCount);
+
+        for (var i = 0; i < dcdata[r].length; i += 1) {
+          dcdata[r][i] = 0xff & buffer.getBuffer()[i + offset];
+        }
+        offset += dcCount;
+
+        var rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+        var rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+
+        var modPoly = rawPoly.mod(rsPoly);
+        ecdata[r] = new Array(rsPoly.getLength() - 1);
+        for (var i = 0; i < ecdata[r].length; i += 1) {
+          var modIndex = i + modPoly.getLength() - ecdata[r].length;
+          ecdata[r][i] = (modIndex >= 0)? modPoly.getAt(modIndex) : 0;
+        }
+      }
+
+      var totalCodeCount = 0;
+      for (var i = 0; i < rsBlocks.length; i += 1) {
+        totalCodeCount += rsBlocks[i].totalCount;
+      }
+
+      var data = new Array(totalCodeCount);
+      var index = 0;
+
+      for (var i = 0; i < maxDcCount; i += 1) {
+        for (var r = 0; r < rsBlocks.length; r += 1) {
+          if (i < dcdata[r].length) {
+            data[index] = dcdata[r][i];
+            index += 1;
+          }
+        }
+      }
+
+      for (var i = 0; i < maxEcCount; i += 1) {
+        for (var r = 0; r < rsBlocks.length; r += 1) {
+          if (i < ecdata[r].length) {
+            data[index] = ecdata[r][i];
+            index += 1;
+          }
+        }
+      }
+
+      return data;
+    };
+
+    var createData = function(typeNumber, errorCorrectionLevel, dataList) {
+
+      var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, errorCorrectionLevel);
+
+      var buffer = qrBitBuffer();
+
+      for (var i = 0; i < dataList.length; i += 1) {
+        var data = dataList[i];
+        buffer.put(data.getMode(), 4);
+        buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
+        data.write(buffer);
+      }
+
+      // calc num max data.
+      var totalDataCount = 0;
+      for (var i = 0; i < rsBlocks.length; i += 1) {
+        totalDataCount += rsBlocks[i].dataCount;
+      }
+
+      if (buffer.getLengthInBits() > totalDataCount * 8) {
+        throw 'code length overflow. ('
+          + buffer.getLengthInBits()
+          + '>'
+          + totalDataCount * 8
+          + ')';
+      }
+
+      // end code
+      if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+        buffer.put(0, 4);
+      }
+
+      // padding
+      while (buffer.getLengthInBits() % 8 != 0) {
+        buffer.putBit(false);
+      }
+
+      // padding
+      while (true) {
+
+        if (buffer.getLengthInBits() >= totalDataCount * 8) {
+          break;
+        }
+        buffer.put(PAD0, 8);
+
+        if (buffer.getLengthInBits() >= totalDataCount * 8) {
+          break;
+        }
+        buffer.put(PAD1, 8);
+      }
+
+      return createBytes(buffer, rsBlocks);
+    };
+
+    _this.addData = function(data, mode) {
+
+      mode = mode || 'Byte';
+
+      var newData = null;
+
+      switch(mode) {
+      case 'Numeric' :
+        newData = qrNumber(data);
+        break;
+      case 'Alphanumeric' :
+        newData = qrAlphaNum(data);
+        break;
+      case 'Byte' :
+        newData = qr8BitByte(data);
+        break;
+      case 'Kanji' :
+        newData = qrKanji(data);
+        break;
+      default :
+        throw 'mode:' + mode;
+      }
+
+      _dataList.push(newData);
+      _dataCache = null;
+    };
+
+    _this.isDark = function(row, col) {
+      if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+        throw row + ',' + col;
+      }
+      return _modules[row][col];
+    };
+
+    _this.getModuleCount = function() {
+      return _moduleCount;
+    };
+
+    _this.make = function() {
+      if (_typeNumber < 1) {
+        var typeNumber = 1;
+
+        for (; typeNumber < 40; typeNumber++) {
+          var rsBlocks = QRRSBlock.getRSBlocks(typeNumber, _errorCorrectionLevel);
+          var buffer = qrBitBuffer();
+
+          for (var i = 0; i < _dataList.length; i++) {
+            var data = _dataList[i];
+            buffer.put(data.getMode(), 4);
+            buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber) );
+            data.write(buffer);
+          }
+
+          var totalDataCount = 0;
+          for (var i = 0; i < rsBlocks.length; i++) {
+            totalDataCount += rsBlocks[i].dataCount;
+          }
+
+          if (buffer.getLengthInBits() <= totalDataCount * 8) {
+            break;
+          }
+        }
+
+        _typeNumber = typeNumber;
+      }
+
+      makeImpl(false, getBestMaskPattern() );
+    };
+
+    _this.createTableTag = function(cellSize, margin) {
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      var qrHtml = '';
+
+      qrHtml += '<table style="';
+      qrHtml += ' border-width: 0px; border-style: none;';
+      qrHtml += ' border-collapse: collapse;';
+      qrHtml += ' padding: 0px; margin: ' + margin + 'px;';
+      qrHtml += '">';
+      qrHtml += '<tbody>';
+
+      for (var r = 0; r < _this.getModuleCount(); r += 1) {
+
+        qrHtml += '<tr>';
+
+        for (var c = 0; c < _this.getModuleCount(); c += 1) {
+          qrHtml += '<td style="';
+          qrHtml += ' border-width: 0px; border-style: none;';
+          qrHtml += ' border-collapse: collapse;';
+          qrHtml += ' padding: 0px; margin: 0px;';
+          qrHtml += ' width: ' + cellSize + 'px;';
+          qrHtml += ' height: ' + cellSize + 'px;';
+          qrHtml += ' background-color: ';
+          qrHtml += _this.isDark(r, c)? '#000000' : '#ffffff';
+          qrHtml += ';';
+          qrHtml += '"/>';
+        }
+
+        qrHtml += '</tr>';
+      }
+
+      qrHtml += '</tbody>';
+      qrHtml += '</table>';
+
+      return qrHtml;
+    };
+
+    _this.createSvgTag = function(cellSize, margin, alt, title) {
+
+      var opts = {};
+      if (typeof arguments[0] == 'object') {
+        // Called by options.
+        opts = arguments[0];
+        // overwrite cellSize and margin.
+        cellSize = opts.cellSize;
+        margin = opts.margin;
+        alt = opts.alt;
+        title = opts.title;
+      }
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      // Compose alt property surrogate
+      alt = (typeof alt === 'string') ? {text: alt} : alt || {};
+      alt.text = alt.text || null;
+      alt.id = (alt.text) ? alt.id || 'qrcode-description' : null;
+
+      // Compose title property surrogate
+      title = (typeof title === 'string') ? {text: title} : title || {};
+      title.text = title.text || null;
+      title.id = (title.text) ? title.id || 'qrcode-title' : null;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var c, mc, r, mr, qrSvg='', rect;
+
+      rect = 'l' + cellSize + ',0 0,' + cellSize +
+        ' -' + cellSize + ',0 0,-' + cellSize + 'z ';
+
+      qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
+      qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : '';
+      qrSvg += ' viewBox="0 0 ' + size + ' ' + size + '" ';
+      qrSvg += ' preserveAspectRatio="xMinYMin meet"';
+      qrSvg += (title.text || alt.text) ? ' role="img" aria-labelledby="' +
+          escapeXml([title.id, alt.id].join(' ').trim() ) + '"' : '';
+      qrSvg += '>';
+      qrSvg += (title.text) ? '<title id="' + escapeXml(title.id) + '">' +
+          escapeXml(title.text) + '</title>' : '';
+      qrSvg += (alt.text) ? '<description id="' + escapeXml(alt.id) + '">' +
+          escapeXml(alt.text) + '</description>' : '';
+      qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
+      qrSvg += '<path d="';
+
+      for (r = 0; r < _this.getModuleCount(); r += 1) {
+        mr = r * cellSize + margin;
+        for (c = 0; c < _this.getModuleCount(); c += 1) {
+          if (_this.isDark(r, c) ) {
+            mc = c*cellSize+margin;
+            qrSvg += 'M' + mc + ',' + mr + rect;
+          }
+        }
+      }
+
+      qrSvg += '" stroke="transparent" fill="black"/>';
+      qrSvg += '</svg>';
+
+      return qrSvg;
+    };
+
+    _this.createDataURL = function(cellSize, margin) {
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var min = margin;
+      var max = size - margin;
+
+      return createDataURL(size, size, function(x, y) {
+        if (min <= x && x < max && min <= y && y < max) {
+          var c = Math.floor( (x - min) / cellSize);
+          var r = Math.floor( (y - min) / cellSize);
+          return _this.isDark(r, c)? 0 : 1;
+        } else {
+          return 1;
+        }
+      } );
+    };
+
+    _this.createImgTag = function(cellSize, margin, alt) {
+
+      cellSize = cellSize || 2;
+      margin = (typeof margin == 'undefined')? cellSize * 4 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+
+      var img = '';
+      img += '<img';
+      img += '\u0020src="';
+      img += _this.createDataURL(cellSize, margin);
+      img += '"';
+      img += '\u0020width="';
+      img += size;
+      img += '"';
+      img += '\u0020height="';
+      img += size;
+      img += '"';
+      if (alt) {
+        img += '\u0020alt="';
+        img += escapeXml(alt);
+        img += '"';
+      }
+      img += '/>';
+
+      return img;
+    };
+
+    var escapeXml = function(s) {
+      var escaped = '';
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charAt(i);
+        switch(c) {
+        case '<': escaped += '&lt;'; break;
+        case '>': escaped += '&gt;'; break;
+        case '&': escaped += '&amp;'; break;
+        case '"': escaped += '&quot;'; break;
+        default : escaped += c; break;
+        }
+      }
+      return escaped;
+    };
+
+    var _createHalfASCII = function(margin) {
+      var cellSize = 1;
+      margin = (typeof margin == 'undefined')? cellSize * 2 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var min = margin;
+      var max = size - margin;
+
+      var y, x, r1, r2, p;
+
+      var blocks = {
+        '██': '█',
+        '█ ': '▀',
+        ' █': '▄',
+        '  ': ' '
+      };
+
+      var blocksLastLineNoMargin = {
+        '██': '▀',
+        '█ ': '▀',
+        ' █': ' ',
+        '  ': ' '
+      };
+
+      var ascii = '';
+      for (y = 0; y < size; y += 2) {
+        r1 = Math.floor((y - min) / cellSize);
+        r2 = Math.floor((y + 1 - min) / cellSize);
+        for (x = 0; x < size; x += 1) {
+          p = '█';
+
+          if (min <= x && x < max && min <= y && y < max && _this.isDark(r1, Math.floor((x - min) / cellSize))) {
+            p = ' ';
+          }
+
+          if (min <= x && x < max && min <= y+1 && y+1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
+            p += ' ';
+          }
+          else {
+            p += '█';
+          }
+
+          // Output 2 characters per pixel, to create full square. 1 character per pixels gives only half width of square.
+          ascii += (margin < 1 && y+1 >= max) ? blocksLastLineNoMargin[p] : blocks[p];
+        }
+
+        ascii += '\n';
+      }
+
+      if (size % 2 && margin > 0) {
+        return ascii.substring(0, ascii.length - size - 1) + Array(size+1).join('▀');
+      }
+
+      return ascii.substring(0, ascii.length-1);
+    };
+
+    _this.createASCII = function(cellSize, margin) {
+      cellSize = cellSize || 1;
+
+      if (cellSize < 2) {
+        return _createHalfASCII(margin);
+      }
+
+      cellSize -= 1;
+      margin = (typeof margin == 'undefined')? cellSize * 2 : margin;
+
+      var size = _this.getModuleCount() * cellSize + margin * 2;
+      var min = margin;
+      var max = size - margin;
+
+      var y, x, r, p;
+
+      var white = Array(cellSize+1).join('██');
+      var black = Array(cellSize+1).join('  ');
+
+      var ascii = '';
+      var line = '';
+      for (y = 0; y < size; y += 1) {
+        r = Math.floor( (y - min) / cellSize);
+        line = '';
+        for (x = 0; x < size; x += 1) {
+          p = 1;
+
+          if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
+            p = 0;
+          }
+
+          // Output 2 characters per pixel, to create full square. 1 character per pixels gives only half width of square.
+          line += p ? white : black;
+        }
+
+        for (r = 0; r < cellSize; r += 1) {
+          ascii += line + '\n';
+        }
+      }
+
+      return ascii.substring(0, ascii.length-1);
+    };
+
+    _this.renderTo2dContext = function(context, cellSize) {
+      cellSize = cellSize || 2;
+      var length = _this.getModuleCount();
+      for (var row = 0; row < length; row++) {
+        for (var col = 0; col < length; col++) {
+          context.fillStyle = _this.isDark(row, col) ? 'black' : 'white';
+          context.fillRect(row * cellSize, col * cellSize, cellSize, cellSize);
+        }
+      }
+    }
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrcode.stringToBytes
+  //---------------------------------------------------------------------
+
+  qrcode.stringToBytesFuncs = {
+    'default' : function(s) {
+      var bytes = [];
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charCodeAt(i);
+        bytes.push(c & 0xff);
+      }
+      return bytes;
+    }
+  };
+
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['default'];
+
+  //---------------------------------------------------------------------
+  // qrcode.createStringToBytes
+  //---------------------------------------------------------------------
+
+  /**
+   * @param unicodeData base64 string of byte array.
+   * [16bit Unicode],[16bit Bytes], ...
+   * @param numChars
+   */
+  qrcode.createStringToBytes = function(unicodeData, numChars) {
+
+    // create conversion map.
+
+    var unicodeMap = function() {
+
+      var bin = base64DecodeInputStream(unicodeData);
+      var read = function() {
+        var b = bin.read();
+        if (b == -1) throw 'eof';
+        return b;
+      };
+
+      var count = 0;
+      var unicodeMap = {};
+      while (true) {
+        var b0 = bin.read();
+        if (b0 == -1) break;
+        var b1 = read();
+        var b2 = read();
+        var b3 = read();
+        var k = String.fromCharCode( (b0 << 8) | b1);
+        var v = (b2 << 8) | b3;
+        unicodeMap[k] = v;
+        count += 1;
+      }
+      if (count != numChars) {
+        throw count + ' != ' + numChars;
+      }
+
+      return unicodeMap;
+    }();
+
+    var unknownChar = '?'.charCodeAt(0);
+
+    return function(s) {
+      var bytes = [];
+      for (var i = 0; i < s.length; i += 1) {
+        var c = s.charCodeAt(i);
+        if (c < 128) {
+          bytes.push(c);
+        } else {
+          var b = unicodeMap[s.charAt(i)];
+          if (typeof b == 'number') {
+            if ( (b & 0xff) == b) {
+              // 1byte
+              bytes.push(b);
+            } else {
+              // 2bytes
+              bytes.push(b >>> 8);
+              bytes.push(b & 0xff);
+            }
+          } else {
+            bytes.push(unknownChar);
+          }
+        }
+      }
+      return bytes;
+    };
+  };
+
+  //---------------------------------------------------------------------
+  // QRMode
+  //---------------------------------------------------------------------
+
+  var QRMode = {
+    MODE_NUMBER :    1 << 0,
+    MODE_ALPHA_NUM : 1 << 1,
+    MODE_8BIT_BYTE : 1 << 2,
+    MODE_KANJI :     1 << 3
+  };
+
+  //---------------------------------------------------------------------
+  // QRErrorCorrectionLevel
+  //---------------------------------------------------------------------
+
+  var QRErrorCorrectionLevel = {
+    L : 1,
+    M : 0,
+    Q : 3,
+    H : 2
+  };
+
+  //---------------------------------------------------------------------
+  // QRMaskPattern
+  //---------------------------------------------------------------------
+
+  var QRMaskPattern = {
+    PATTERN000 : 0,
+    PATTERN001 : 1,
+    PATTERN010 : 2,
+    PATTERN011 : 3,
+    PATTERN100 : 4,
+    PATTERN101 : 5,
+    PATTERN110 : 6,
+    PATTERN111 : 7
+  };
+
+  //---------------------------------------------------------------------
+  // QRUtil
+  //---------------------------------------------------------------------
+
+  var QRUtil = function() {
+
+    var PATTERN_POSITION_TABLE = [
+      [],
+      [6, 18],
+      [6, 22],
+      [6, 26],
+      [6, 30],
+      [6, 34],
+      [6, 22, 38],
+      [6, 24, 42],
+      [6, 26, 46],
+      [6, 28, 50],
+      [6, 30, 54],
+      [6, 32, 58],
+      [6, 34, 62],
+      [6, 26, 46, 66],
+      [6, 26, 48, 70],
+      [6, 26, 50, 74],
+      [6, 30, 54, 78],
+      [6, 30, 56, 82],
+      [6, 30, 58, 86],
+      [6, 34, 62, 90],
+      [6, 28, 50, 72, 94],
+      [6, 26, 50, 74, 98],
+      [6, 30, 54, 78, 102],
+      [6, 28, 54, 80, 106],
+      [6, 32, 58, 84, 110],
+      [6, 30, 58, 86, 114],
+      [6, 34, 62, 90, 118],
+      [6, 26, 50, 74, 98, 122],
+      [6, 30, 54, 78, 102, 126],
+      [6, 26, 52, 78, 104, 130],
+      [6, 30, 56, 82, 108, 134],
+      [6, 34, 60, 86, 112, 138],
+      [6, 30, 58, 86, 114, 142],
+      [6, 34, 62, 90, 118, 146],
+      [6, 30, 54, 78, 102, 126, 150],
+      [6, 24, 50, 76, 102, 128, 154],
+      [6, 28, 54, 80, 106, 132, 158],
+      [6, 32, 58, 84, 110, 136, 162],
+      [6, 26, 54, 82, 110, 138, 166],
+      [6, 30, 58, 86, 114, 142, 170]
+    ];
+    var G15 = (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0);
+    var G18 = (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0);
+    var G15_MASK = (1 << 14) | (1 << 12) | (1 << 10) | (1 << 4) | (1 << 1);
+
+    var _this = {};
+
+    var getBCHDigit = function(data) {
+      var digit = 0;
+      while (data != 0) {
+        digit += 1;
+        data >>>= 1;
+      }
+      return digit;
+    };
+
+    _this.getBCHTypeInfo = function(data) {
+      var d = data << 10;
+      while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+        d ^= (G15 << (getBCHDigit(d) - getBCHDigit(G15) ) );
+      }
+      return ( (data << 10) | d) ^ G15_MASK;
+    };
+
+    _this.getBCHTypeNumber = function(data) {
+      var d = data << 12;
+      while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+        d ^= (G18 << (getBCHDigit(d) - getBCHDigit(G18) ) );
+      }
+      return (data << 12) | d;
+    };
+
+    _this.getPatternPosition = function(typeNumber) {
+      return PATTERN_POSITION_TABLE[typeNumber - 1];
+    };
+
+    _this.getMaskFunction = function(maskPattern) {
+
+      switch (maskPattern) {
+
+      case QRMaskPattern.PATTERN000 :
+        return function(i, j) { return (i + j) % 2 == 0; };
+      case QRMaskPattern.PATTERN001 :
+        return function(i, j) { return i % 2 == 0; };
+      case QRMaskPattern.PATTERN010 :
+        return function(i, j) { return j % 3 == 0; };
+      case QRMaskPattern.PATTERN011 :
+        return function(i, j) { return (i + j) % 3 == 0; };
+      case QRMaskPattern.PATTERN100 :
+        return function(i, j) { return (Math.floor(i / 2) + Math.floor(j / 3) ) % 2 == 0; };
+      case QRMaskPattern.PATTERN101 :
+        return function(i, j) { return (i * j) % 2 + (i * j) % 3 == 0; };
+      case QRMaskPattern.PATTERN110 :
+        return function(i, j) { return ( (i * j) % 2 + (i * j) % 3) % 2 == 0; };
+      case QRMaskPattern.PATTERN111 :
+        return function(i, j) { return ( (i * j) % 3 + (i + j) % 2) % 2 == 0; };
+
+      default :
+        throw 'bad maskPattern:' + maskPattern;
+      }
+    };
+
+    _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+      var a = qrPolynomial([1], 0);
+      for (var i = 0; i < errorCorrectLength; i += 1) {
+        a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0) );
+      }
+      return a;
+    };
+
+    _this.getLengthInBits = function(mode, type) {
+
+      if (1 <= type && type < 10) {
+
+        // 1 - 9
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 10;
+        case QRMode.MODE_ALPHA_NUM : return 9;
+        case QRMode.MODE_8BIT_BYTE : return 8;
+        case QRMode.MODE_KANJI     : return 8;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else if (type < 27) {
+
+        // 10 - 26
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 12;
+        case QRMode.MODE_ALPHA_NUM : return 11;
+        case QRMode.MODE_8BIT_BYTE : return 16;
+        case QRMode.MODE_KANJI     : return 10;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else if (type < 41) {
+
+        // 27 - 40
+
+        switch(mode) {
+        case QRMode.MODE_NUMBER    : return 14;
+        case QRMode.MODE_ALPHA_NUM : return 13;
+        case QRMode.MODE_8BIT_BYTE : return 16;
+        case QRMode.MODE_KANJI     : return 12;
+        default :
+          throw 'mode:' + mode;
+        }
+
+      } else {
+        throw 'type:' + type;
+      }
+    };
+
+    _this.getLostPoint = function(qrcode) {
+
+      var moduleCount = qrcode.getModuleCount();
+
+      var lostPoint = 0;
+
+      // LEVEL1
+
+      for (var row = 0; row < moduleCount; row += 1) {
+        for (var col = 0; col < moduleCount; col += 1) {
+
+          var sameCount = 0;
+          var dark = qrcode.isDark(row, col);
+
+          for (var r = -1; r <= 1; r += 1) {
+
+            if (row + r < 0 || moduleCount <= row + r) {
+              continue;
+            }
+
+            for (var c = -1; c <= 1; c += 1) {
+
+              if (col + c < 0 || moduleCount <= col + c) {
+                continue;
+              }
+
+              if (r == 0 && c == 0) {
+                continue;
+              }
+
+              if (dark == qrcode.isDark(row + r, col + c) ) {
+                sameCount += 1;
+              }
+            }
+          }
+
+          if (sameCount > 5) {
+            lostPoint += (3 + sameCount - 5);
+          }
+        }
+      };
+
+      // LEVEL2
+
+      for (var row = 0; row < moduleCount - 1; row += 1) {
+        for (var col = 0; col < moduleCount - 1; col += 1) {
+          var count = 0;
+          if (qrcode.isDark(row, col) ) count += 1;
+          if (qrcode.isDark(row + 1, col) ) count += 1;
+          if (qrcode.isDark(row, col + 1) ) count += 1;
+          if (qrcode.isDark(row + 1, col + 1) ) count += 1;
+          if (count == 0 || count == 4) {
+            lostPoint += 3;
+          }
+        }
+      }
+
+      // LEVEL3
+
+      for (var row = 0; row < moduleCount; row += 1) {
+        for (var col = 0; col < moduleCount - 6; col += 1) {
+          if (qrcode.isDark(row, col)
+              && !qrcode.isDark(row, col + 1)
+              &&  qrcode.isDark(row, col + 2)
+              &&  qrcode.isDark(row, col + 3)
+              &&  qrcode.isDark(row, col + 4)
+              && !qrcode.isDark(row, col + 5)
+              &&  qrcode.isDark(row, col + 6) ) {
+            lostPoint += 40;
+          }
+        }
+      }
+
+      for (var col = 0; col < moduleCount; col += 1) {
+        for (var row = 0; row < moduleCount - 6; row += 1) {
+          if (qrcode.isDark(row, col)
+              && !qrcode.isDark(row + 1, col)
+              &&  qrcode.isDark(row + 2, col)
+              &&  qrcode.isDark(row + 3, col)
+              &&  qrcode.isDark(row + 4, col)
+              && !qrcode.isDark(row + 5, col)
+              &&  qrcode.isDark(row + 6, col) ) {
+            lostPoint += 40;
+          }
+        }
+      }
+
+      // LEVEL4
+
+      var darkCount = 0;
+
+      for (var col = 0; col < moduleCount; col += 1) {
+        for (var row = 0; row < moduleCount; row += 1) {
+          if (qrcode.isDark(row, col) ) {
+            darkCount += 1;
+          }
+        }
+      }
+
+      var ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+      lostPoint += ratio * 10;
+
+      return lostPoint;
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // QRMath
+  //---------------------------------------------------------------------
+
+  var QRMath = function() {
+
+    var EXP_TABLE = new Array(256);
+    var LOG_TABLE = new Array(256);
+
+    // initialize tables
+    for (var i = 0; i < 8; i += 1) {
+      EXP_TABLE[i] = 1 << i;
+    }
+    for (var i = 8; i < 256; i += 1) {
+      EXP_TABLE[i] = EXP_TABLE[i - 4]
+        ^ EXP_TABLE[i - 5]
+        ^ EXP_TABLE[i - 6]
+        ^ EXP_TABLE[i - 8];
+    }
+    for (var i = 0; i < 255; i += 1) {
+      LOG_TABLE[EXP_TABLE[i] ] = i;
+    }
+
+    var _this = {};
+
+    _this.glog = function(n) {
+
+      if (n < 1) {
+        throw 'glog(' + n + ')';
+      }
+
+      return LOG_TABLE[n];
+    };
+
+    _this.gexp = function(n) {
+
+      while (n < 0) {
+        n += 255;
+      }
+
+      while (n >= 256) {
+        n -= 255;
+      }
+
+      return EXP_TABLE[n];
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // qrPolynomial
+  //---------------------------------------------------------------------
+
+  function qrPolynomial(num, shift) {
+
+    if (typeof num.length == 'undefined') {
+      throw num.length + '/' + shift;
+    }
+
+    var _num = function() {
+      var offset = 0;
+      while (offset < num.length && num[offset] == 0) {
+        offset += 1;
+      }
+      var _num = new Array(num.length - offset + shift);
+      for (var i = 0; i < num.length - offset; i += 1) {
+        _num[i] = num[i + offset];
+      }
+      return _num;
+    }();
+
+    var _this = {};
+
+    _this.getAt = function(index) {
+      return _num[index];
+    };
+
+    _this.getLength = function() {
+      return _num.length;
+    };
+
+    _this.multiply = function(e) {
+
+      var num = new Array(_this.getLength() + e.getLength() - 1);
+
+      for (var i = 0; i < _this.getLength(); i += 1) {
+        for (var j = 0; j < e.getLength(); j += 1) {
+          num[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i) ) + QRMath.glog(e.getAt(j) ) );
+        }
+      }
+
+      return qrPolynomial(num, 0);
+    };
+
+    _this.mod = function(e) {
+
+      if (_this.getLength() - e.getLength() < 0) {
+        return _this;
+      }
+
+      var ratio = QRMath.glog(_this.getAt(0) ) - QRMath.glog(e.getAt(0) );
+
+      var num = new Array(_this.getLength() );
+      for (var i = 0; i < _this.getLength(); i += 1) {
+        num[i] = _this.getAt(i);
+      }
+
+      for (var i = 0; i < e.getLength(); i += 1) {
+        num[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i) ) + ratio);
+      }
+
+      // recursive call
+      return qrPolynomial(num, 0).mod(e);
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // QRRSBlock
+  //---------------------------------------------------------------------
+
+  var QRRSBlock = function() {
+
+    var RS_BLOCK_TABLE = [
+
+      // L
+      // M
+      // Q
+      // H
+
+      // 1
+      [1, 26, 19],
+      [1, 26, 16],
+      [1, 26, 13],
+      [1, 26, 9],
+
+      // 2
+      [1, 44, 34],
+      [1, 44, 28],
+      [1, 44, 22],
+      [1, 44, 16],
+
+      // 3
+      [1, 70, 55],
+      [1, 70, 44],
+      [2, 35, 17],
+      [2, 35, 13],
+
+      // 4
+      [1, 100, 80],
+      [2, 50, 32],
+      [2, 50, 24],
+      [4, 25, 9],
+
+      // 5
+      [1, 134, 108],
+      [2, 67, 43],
+      [2, 33, 15, 2, 34, 16],
+      [2, 33, 11, 2, 34, 12],
+
+      // 6
+      [2, 86, 68],
+      [4, 43, 27],
+      [4, 43, 19],
+      [4, 43, 15],
+
+      // 7
+      [2, 98, 78],
+      [4, 49, 31],
+      [2, 32, 14, 4, 33, 15],
+      [4, 39, 13, 1, 40, 14],
+
+      // 8
+      [2, 121, 97],
+      [2, 60, 38, 2, 61, 39],
+      [4, 40, 18, 2, 41, 19],
+      [4, 40, 14, 2, 41, 15],
+
+      // 9
+      [2, 146, 116],
+      [3, 58, 36, 2, 59, 37],
+      [4, 36, 16, 4, 37, 17],
+      [4, 36, 12, 4, 37, 13],
+
+      // 10
+      [2, 86, 68, 2, 87, 69],
+      [4, 69, 43, 1, 70, 44],
+      [6, 43, 19, 2, 44, 20],
+      [6, 43, 15, 2, 44, 16],
+
+      // 11
+      [4, 101, 81],
+      [1, 80, 50, 4, 81, 51],
+      [4, 50, 22, 4, 51, 23],
+      [3, 36, 12, 8, 37, 13],
+
+      // 12
+      [2, 116, 92, 2, 117, 93],
+      [6, 58, 36, 2, 59, 37],
+      [4, 46, 20, 6, 47, 21],
+      [7, 42, 14, 4, 43, 15],
+
+      // 13
+      [4, 133, 107],
+      [8, 59, 37, 1, 60, 38],
+      [8, 44, 20, 4, 45, 21],
+      [12, 33, 11, 4, 34, 12],
+
+      // 14
+      [3, 145, 115, 1, 146, 116],
+      [4, 64, 40, 5, 65, 41],
+      [11, 36, 16, 5, 37, 17],
+      [11, 36, 12, 5, 37, 13],
+
+      // 15
+      [5, 109, 87, 1, 110, 88],
+      [5, 65, 41, 5, 66, 42],
+      [5, 54, 24, 7, 55, 25],
+      [11, 36, 12, 7, 37, 13],
+
+      // 16
+      [5, 122, 98, 1, 123, 99],
+      [7, 73, 45, 3, 74, 46],
+      [15, 43, 19, 2, 44, 20],
+      [3, 45, 15, 13, 46, 16],
+
+      // 17
+      [1, 135, 107, 5, 136, 108],
+      [10, 74, 46, 1, 75, 47],
+      [1, 50, 22, 15, 51, 23],
+      [2, 42, 14, 17, 43, 15],
+
+      // 18
+      [5, 150, 120, 1, 151, 121],
+      [9, 69, 43, 4, 70, 44],
+      [17, 50, 22, 1, 51, 23],
+      [2, 42, 14, 19, 43, 15],
+
+      // 19
+      [3, 141, 113, 4, 142, 114],
+      [3, 70, 44, 11, 71, 45],
+      [17, 47, 21, 4, 48, 22],
+      [9, 39, 13, 16, 40, 14],
+
+      // 20
+      [3, 135, 107, 5, 136, 108],
+      [3, 67, 41, 13, 68, 42],
+      [15, 54, 24, 5, 55, 25],
+      [15, 43, 15, 10, 44, 16],
+
+      // 21
+      [4, 144, 116, 4, 145, 117],
+      [17, 68, 42],
+      [17, 50, 22, 6, 51, 23],
+      [19, 46, 16, 6, 47, 17],
+
+      // 22
+      [2, 139, 111, 7, 140, 112],
+      [17, 74, 46],
+      [7, 54, 24, 16, 55, 25],
+      [34, 37, 13],
+
+      // 23
+      [4, 151, 121, 5, 152, 122],
+      [4, 75, 47, 14, 76, 48],
+      [11, 54, 24, 14, 55, 25],
+      [16, 45, 15, 14, 46, 16],
+
+      // 24
+      [6, 147, 117, 4, 148, 118],
+      [6, 73, 45, 14, 74, 46],
+      [11, 54, 24, 16, 55, 25],
+      [30, 46, 16, 2, 47, 17],
+
+      // 25
+      [8, 132, 106, 4, 133, 107],
+      [8, 75, 47, 13, 76, 48],
+      [7, 54, 24, 22, 55, 25],
+      [22, 45, 15, 13, 46, 16],
+
+      // 26
+      [10, 142, 114, 2, 143, 115],
+      [19, 74, 46, 4, 75, 47],
+      [28, 50, 22, 6, 51, 23],
+      [33, 46, 16, 4, 47, 17],
+
+      // 27
+      [8, 152, 122, 4, 153, 123],
+      [22, 73, 45, 3, 74, 46],
+      [8, 53, 23, 26, 54, 24],
+      [12, 45, 15, 28, 46, 16],
+
+      // 28
+      [3, 147, 117, 10, 148, 118],
+      [3, 73, 45, 23, 74, 46],
+      [4, 54, 24, 31, 55, 25],
+      [11, 45, 15, 31, 46, 16],
+
+      // 29
+      [7, 146, 116, 7, 147, 117],
+      [21, 73, 45, 7, 74, 46],
+      [1, 53, 23, 37, 54, 24],
+      [19, 45, 15, 26, 46, 16],
+
+      // 30
+      [5, 145, 115, 10, 146, 116],
+      [19, 75, 47, 10, 76, 48],
+      [15, 54, 24, 25, 55, 25],
+      [23, 45, 15, 25, 46, 16],
+
+      // 31
+      [13, 145, 115, 3, 146, 116],
+      [2, 74, 46, 29, 75, 47],
+      [42, 54, 24, 1, 55, 25],
+      [23, 45, 15, 28, 46, 16],
+
+      // 32
+      [17, 145, 115],
+      [10, 74, 46, 23, 75, 47],
+      [10, 54, 24, 35, 55, 25],
+      [19, 45, 15, 35, 46, 16],
+
+      // 33
+      [17, 145, 115, 1, 146, 116],
+      [14, 74, 46, 21, 75, 47],
+      [29, 54, 24, 19, 55, 25],
+      [11, 45, 15, 46, 46, 16],
+
+      // 34
+      [13, 145, 115, 6, 146, 116],
+      [14, 74, 46, 23, 75, 47],
+      [44, 54, 24, 7, 55, 25],
+      [59, 46, 16, 1, 47, 17],
+
+      // 35
+      [12, 151, 121, 7, 152, 122],
+      [12, 75, 47, 26, 76, 48],
+      [39, 54, 24, 14, 55, 25],
+      [22, 45, 15, 41, 46, 16],
+
+      // 36
+      [6, 151, 121, 14, 152, 122],
+      [6, 75, 47, 34, 76, 48],
+      [46, 54, 24, 10, 55, 25],
+      [2, 45, 15, 64, 46, 16],
+
+      // 37
+      [17, 152, 122, 4, 153, 123],
+      [29, 74, 46, 14, 75, 47],
+      [49, 54, 24, 10, 55, 25],
+      [24, 45, 15, 46, 46, 16],
+
+      // 38
+      [4, 152, 122, 18, 153, 123],
+      [13, 74, 46, 32, 75, 47],
+      [48, 54, 24, 14, 55, 25],
+      [42, 45, 15, 32, 46, 16],
+
+      // 39
+      [20, 147, 117, 4, 148, 118],
+      [40, 75, 47, 7, 76, 48],
+      [43, 54, 24, 22, 55, 25],
+      [10, 45, 15, 67, 46, 16],
+
+      // 40
+      [19, 148, 118, 6, 149, 119],
+      [18, 75, 47, 31, 76, 48],
+      [34, 54, 24, 34, 55, 25],
+      [20, 45, 15, 61, 46, 16]
+    ];
+
+    var qrRSBlock = function(totalCount, dataCount) {
+      var _this = {};
+      _this.totalCount = totalCount;
+      _this.dataCount = dataCount;
+      return _this;
+    };
+
+    var _this = {};
+
+    var getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+
+      switch(errorCorrectionLevel) {
+      case QRErrorCorrectionLevel.L :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+      case QRErrorCorrectionLevel.M :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+      case QRErrorCorrectionLevel.Q :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+      case QRErrorCorrectionLevel.H :
+        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+      default :
+        return undefined;
+      }
+    };
+
+    _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+
+      var rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+
+      if (typeof rsBlock == 'undefined') {
+        throw 'bad rs block @ typeNumber:' + typeNumber +
+            '/errorCorrectionLevel:' + errorCorrectionLevel;
+      }
+
+      var length = rsBlock.length / 3;
+
+      var list = [];
+
+      for (var i = 0; i < length; i += 1) {
+
+        var count = rsBlock[i * 3 + 0];
+        var totalCount = rsBlock[i * 3 + 1];
+        var dataCount = rsBlock[i * 3 + 2];
+
+        for (var j = 0; j < count; j += 1) {
+          list.push(qrRSBlock(totalCount, dataCount) );
+        }
+      }
+
+      return list;
+    };
+
+    return _this;
+  }();
+
+  //---------------------------------------------------------------------
+  // qrBitBuffer
+  //---------------------------------------------------------------------
+
+  var qrBitBuffer = function() {
+
+    var _buffer = [];
+    var _length = 0;
+
+    var _this = {};
+
+    _this.getBuffer = function() {
+      return _buffer;
+    };
+
+    _this.getAt = function(index) {
+      var bufIndex = Math.floor(index / 8);
+      return ( (_buffer[bufIndex] >>> (7 - index % 8) ) & 1) == 1;
+    };
+
+    _this.put = function(num, length) {
+      for (var i = 0; i < length; i += 1) {
+        _this.putBit( ( (num >>> (length - i - 1) ) & 1) == 1);
+      }
+    };
+
+    _this.getLengthInBits = function() {
+      return _length;
+    };
+
+    _this.putBit = function(bit) {
+
+      var bufIndex = Math.floor(_length / 8);
+      if (_buffer.length <= bufIndex) {
+        _buffer.push(0);
+      }
+
+      if (bit) {
+        _buffer[bufIndex] |= (0x80 >>> (_length % 8) );
+      }
+
+      _length += 1;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrNumber
+  //---------------------------------------------------------------------
+
+  var qrNumber = function(data) {
+
+    var _mode = QRMode.MODE_NUMBER;
+    var _data = data;
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _data.length;
+    };
+
+    _this.write = function(buffer) {
+
+      var data = _data;
+
+      var i = 0;
+
+      while (i + 2 < data.length) {
+        buffer.put(strToNum(data.substring(i, i + 3) ), 10);
+        i += 3;
+      }
+
+      if (i < data.length) {
+        if (data.length - i == 1) {
+          buffer.put(strToNum(data.substring(i, i + 1) ), 4);
+        } else if (data.length - i == 2) {
+          buffer.put(strToNum(data.substring(i, i + 2) ), 7);
+        }
+      }
+    };
+
+    var strToNum = function(s) {
+      var num = 0;
+      for (var i = 0; i < s.length; i += 1) {
+        num = num * 10 + chatToNum(s.charAt(i) );
+      }
+      return num;
+    };
+
+    var chatToNum = function(c) {
+      if ('0' <= c && c <= '9') {
+        return c.charCodeAt(0) - '0'.charCodeAt(0);
+      }
+      throw 'illegal char :' + c;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrAlphaNum
+  //---------------------------------------------------------------------
+
+  var qrAlphaNum = function(data) {
+
+    var _mode = QRMode.MODE_ALPHA_NUM;
+    var _data = data;
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _data.length;
+    };
+
+    _this.write = function(buffer) {
+
+      var s = _data;
+
+      var i = 0;
+
+      while (i + 1 < s.length) {
+        buffer.put(
+          getCode(s.charAt(i) ) * 45 +
+          getCode(s.charAt(i + 1) ), 11);
+        i += 2;
+      }
+
+      if (i < s.length) {
+        buffer.put(getCode(s.charAt(i) ), 6);
+      }
+    };
+
+    var getCode = function(c) {
+
+      if ('0' <= c && c <= '9') {
+        return c.charCodeAt(0) - '0'.charCodeAt(0);
+      } else if ('A' <= c && c <= 'Z') {
+        return c.charCodeAt(0) - 'A'.charCodeAt(0) + 10;
+      } else {
+        switch (c) {
+        case ' ' : return 36;
+        case '$' : return 37;
+        case '%' : return 38;
+        case '*' : return 39;
+        case '+' : return 40;
+        case '-' : return 41;
+        case '.' : return 42;
+        case '/' : return 43;
+        case ':' : return 44;
+        default :
+          throw 'illegal char :' + c;
+        }
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qr8BitByte
+  //---------------------------------------------------------------------
+
+  var qr8BitByte = function(data) {
+
+    var _mode = QRMode.MODE_8BIT_BYTE;
+    var _data = data;
+    var _bytes = qrcode.stringToBytes(data);
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return _bytes.length;
+    };
+
+    _this.write = function(buffer) {
+      for (var i = 0; i < _bytes.length; i += 1) {
+        buffer.put(_bytes[i], 8);
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // qrKanji
+  //---------------------------------------------------------------------
+
+  var qrKanji = function(data) {
+
+    var _mode = QRMode.MODE_KANJI;
+    var _data = data;
+
+    var stringToBytes = qrcode.stringToBytesFuncs['SJIS'];
+    if (!stringToBytes) {
+      throw 'sjis not supported.';
+    }
+    !function(c, code) {
+      // self test for sjis support.
+      var test = stringToBytes(c);
+      if (test.length != 2 || ( (test[0] << 8) | test[1]) != code) {
+        throw 'sjis not supported.';
+      }
+    }('\u53cb', 0x9746);
+
+    var _bytes = stringToBytes(data);
+
+    var _this = {};
+
+    _this.getMode = function() {
+      return _mode;
+    };
+
+    _this.getLength = function(buffer) {
+      return ~~(_bytes.length / 2);
+    };
+
+    _this.write = function(buffer) {
+
+      var data = _bytes;
+
+      var i = 0;
+
+      while (i + 1 < data.length) {
+
+        var c = ( (0xff & data[i]) << 8) | (0xff & data[i + 1]);
+
+        if (0x8140 <= c && c <= 0x9FFC) {
+          c -= 0x8140;
+        } else if (0xE040 <= c && c <= 0xEBBF) {
+          c -= 0xC140;
+        } else {
+          throw 'illegal char at ' + (i + 1) + '/' + c;
+        }
+
+        c = ( (c >>> 8) & 0xff) * 0xC0 + (c & 0xff);
+
+        buffer.put(c, 13);
+
+        i += 2;
+      }
+
+      if (i < data.length) {
+        throw 'illegal char at ' + (i + 1);
+      }
+    };
+
+    return _this;
+  };
+
+  //=====================================================================
+  // GIF Support etc.
+  //
+
+  //---------------------------------------------------------------------
+  // byteArrayOutputStream
+  //---------------------------------------------------------------------
+
+  var byteArrayOutputStream = function() {
+
+    var _bytes = [];
+
+    var _this = {};
+
+    _this.writeByte = function(b) {
+      _bytes.push(b & 0xff);
+    };
+
+    _this.writeShort = function(i) {
+      _this.writeByte(i);
+      _this.writeByte(i >>> 8);
+    };
+
+    _this.writeBytes = function(b, off, len) {
+      off = off || 0;
+      len = len || b.length;
+      for (var i = 0; i < len; i += 1) {
+        _this.writeByte(b[i + off]);
+      }
+    };
+
+    _this.writeString = function(s) {
+      for (var i = 0; i < s.length; i += 1) {
+        _this.writeByte(s.charCodeAt(i) );
+      }
+    };
+
+    _this.toByteArray = function() {
+      return _bytes;
+    };
+
+    _this.toString = function() {
+      var s = '';
+      s += '[';
+      for (var i = 0; i < _bytes.length; i += 1) {
+        if (i > 0) {
+          s += ',';
+        }
+        s += _bytes[i];
+      }
+      s += ']';
+      return s;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // base64EncodeOutputStream
+  //---------------------------------------------------------------------
+
+  var base64EncodeOutputStream = function() {
+
+    var _buffer = 0;
+    var _buflen = 0;
+    var _length = 0;
+    var _base64 = '';
+
+    var _this = {};
+
+    var writeEncoded = function(b) {
+      _base64 += String.fromCharCode(encode(b & 0x3f) );
+    };
+
+    var encode = function(n) {
+      if (n < 0) {
+        // error.
+      } else if (n < 26) {
+        return 0x41 + n;
+      } else if (n < 52) {
+        return 0x61 + (n - 26);
+      } else if (n < 62) {
+        return 0x30 + (n - 52);
+      } else if (n == 62) {
+        return 0x2b;
+      } else if (n == 63) {
+        return 0x2f;
+      }
+      throw 'n:' + n;
+    };
+
+    _this.writeByte = function(n) {
+
+      _buffer = (_buffer << 8) | (n & 0xff);
+      _buflen += 8;
+      _length += 1;
+
+      while (_buflen >= 6) {
+        writeEncoded(_buffer >>> (_buflen - 6) );
+        _buflen -= 6;
+      }
+    };
+
+    _this.flush = function() {
+
+      if (_buflen > 0) {
+        writeEncoded(_buffer << (6 - _buflen) );
+        _buffer = 0;
+        _buflen = 0;
+      }
+
+      if (_length % 3 != 0) {
+        // padding
+        var padlen = 3 - _length % 3;
+        for (var i = 0; i < padlen; i += 1) {
+          _base64 += '=';
+        }
+      }
+    };
+
+    _this.toString = function() {
+      return _base64;
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // base64DecodeInputStream
+  //---------------------------------------------------------------------
+
+  var base64DecodeInputStream = function(str) {
+
+    var _str = str;
+    var _pos = 0;
+    var _buffer = 0;
+    var _buflen = 0;
+
+    var _this = {};
+
+    _this.read = function() {
+
+      while (_buflen < 8) {
+
+        if (_pos >= _str.length) {
+          if (_buflen == 0) {
+            return -1;
+          }
+          throw 'unexpected end of file./' + _buflen;
+        }
+
+        var c = _str.charAt(_pos);
+        _pos += 1;
+
+        if (c == '=') {
+          _buflen = 0;
+          return -1;
+        } else if (c.match(/^\s$/) ) {
+          // ignore if whitespace.
+          continue;
+        }
+
+        _buffer = (_buffer << 6) | decode(c.charCodeAt(0) );
+        _buflen += 6;
+      }
+
+      var n = (_buffer >>> (_buflen - 8) ) & 0xff;
+      _buflen -= 8;
+      return n;
+    };
+
+    var decode = function(c) {
+      if (0x41 <= c && c <= 0x5a) {
+        return c - 0x41;
+      } else if (0x61 <= c && c <= 0x7a) {
+        return c - 0x61 + 26;
+      } else if (0x30 <= c && c <= 0x39) {
+        return c - 0x30 + 52;
+      } else if (c == 0x2b) {
+        return 62;
+      } else if (c == 0x2f) {
+        return 63;
+      } else {
+        throw 'c:' + c;
+      }
+    };
+
+    return _this;
+  };
+
+  //---------------------------------------------------------------------
+  // gifImage (B/W)
+  //---------------------------------------------------------------------
+
+  var gifImage = function(width, height) {
+
+    var _width = width;
+    var _height = height;
+    var _data = new Array(width * height);
+
+    var _this = {};
+
+    _this.setPixel = function(x, y, pixel) {
+      _data[y * _width + x] = pixel;
+    };
+
+    _this.write = function(out) {
+
+      //---------------------------------
+      // GIF Signature
+
+      out.writeString('GIF87a');
+
+      //---------------------------------
+      // Screen Descriptor
+
+      out.writeShort(_width);
+      out.writeShort(_height);
+
+      out.writeByte(0x80); // 2bit
+      out.writeByte(0);
+      out.writeByte(0);
+
+      //---------------------------------
+      // Global Color Map
+
+      // black
+      out.writeByte(0x00);
+      out.writeByte(0x00);
+      out.writeByte(0x00);
+
+      // white
+      out.writeByte(0xff);
+      out.writeByte(0xff);
+      out.writeByte(0xff);
+
+      //---------------------------------
+      // Image Descriptor
+
+      out.writeString(',');
+      out.writeShort(0);
+      out.writeShort(0);
+      out.writeShort(_width);
+      out.writeShort(_height);
+      out.writeByte(0);
+
+      //---------------------------------
+      // Local Color Map
+
+      //---------------------------------
+      // Raster Data
+
+      var lzwMinCodeSize = 2;
+      var raster = getLZWRaster(lzwMinCodeSize);
+
+      out.writeByte(lzwMinCodeSize);
+
+      var offset = 0;
+
+      while (raster.length - offset > 255) {
+        out.writeByte(255);
+        out.writeBytes(raster, offset, 255);
+        offset += 255;
+      }
+
+      out.writeByte(raster.length - offset);
+      out.writeBytes(raster, offset, raster.length - offset);
+      out.writeByte(0x00);
+
+      //---------------------------------
+      // GIF Terminator
+      out.writeString(';');
+    };
+
+    var bitOutputStream = function(out) {
+
+      var _out = out;
+      var _bitLength = 0;
+      var _bitBuffer = 0;
+
+      var _this = {};
+
+      _this.write = function(data, length) {
+
+        if ( (data >>> length) != 0) {
+          throw 'length over';
+        }
+
+        while (_bitLength + length >= 8) {
+          _out.writeByte(0xff & ( (data << _bitLength) | _bitBuffer) );
+          length -= (8 - _bitLength);
+          data >>>= (8 - _bitLength);
+          _bitBuffer = 0;
+          _bitLength = 0;
+        }
+
+        _bitBuffer = (data << _bitLength) | _bitBuffer;
+        _bitLength = _bitLength + length;
+      };
+
+      _this.flush = function() {
+        if (_bitLength > 0) {
+          _out.writeByte(_bitBuffer);
+        }
+      };
+
+      return _this;
+    };
+
+    var getLZWRaster = function(lzwMinCodeSize) {
+
+      var clearCode = 1 << lzwMinCodeSize;
+      var endCode = (1 << lzwMinCodeSize) + 1;
+      var bitLength = lzwMinCodeSize + 1;
+
+      // Setup LZWTable
+      var table = lzwTable();
+
+      for (var i = 0; i < clearCode; i += 1) {
+        table.add(String.fromCharCode(i) );
+      }
+      table.add(String.fromCharCode(clearCode) );
+      table.add(String.fromCharCode(endCode) );
+
+      var byteOut = byteArrayOutputStream();
+      var bitOut = bitOutputStream(byteOut);
+
+      // clear code
+      bitOut.write(clearCode, bitLength);
+
+      var dataIndex = 0;
+
+      var s = String.fromCharCode(_data[dataIndex]);
+      dataIndex += 1;
+
+      while (dataIndex < _data.length) {
+
+        var c = String.fromCharCode(_data[dataIndex]);
+        dataIndex += 1;
+
+        if (table.contains(s + c) ) {
+
+          s = s + c;
+
+        } else {
+
+          bitOut.write(table.indexOf(s), bitLength);
+
+          if (table.size() < 0xfff) {
+
+            if (table.size() == (1 << bitLength) ) {
+              bitLength += 1;
+            }
+
+            table.add(s + c);
+          }
+
+          s = c;
+        }
+      }
+
+      bitOut.write(table.indexOf(s), bitLength);
+
+      // end code
+      bitOut.write(endCode, bitLength);
+
+      bitOut.flush();
+
+      return byteOut.toByteArray();
+    };
+
+    var lzwTable = function() {
+
+      var _map = {};
+      var _size = 0;
+
+      var _this = {};
+
+      _this.add = function(key) {
+        if (_this.contains(key) ) {
+          throw 'dup key:' + key;
+        }
+        _map[key] = _size;
+        _size += 1;
+      };
+
+      _this.size = function() {
+        return _size;
+      };
+
+      _this.indexOf = function(key) {
+        return _map[key];
+      };
+
+      _this.contains = function(key) {
+        return typeof _map[key] != 'undefined';
+      };
+
+      return _this;
+    };
+
+    return _this;
+  };
+
+  var createDataURL = function(width, height, getPixel) {
+    var gif = gifImage(width, height);
+    for (var y = 0; y < height; y += 1) {
+      for (var x = 0; x < width; x += 1) {
+        gif.setPixel(x, y, getPixel(x, y) );
+      }
+    }
+
+    var b = byteArrayOutputStream();
+    gif.write(b);
+
+    var base64 = base64EncodeOutputStream();
+    var bytes = b.toByteArray();
+    for (var i = 0; i < bytes.length; i += 1) {
+      base64.writeByte(bytes[i]);
+    }
+    base64.flush();
+
+    return 'data:image/gif;base64,' + base64;
+  };
+
+  //---------------------------------------------------------------------
+  // returns qrcode function.
+
+  return qrcode;
+}();
+
+// multibyte support
+!function() {
+
+  qrcode.stringToBytesFuncs['UTF-8'] = function(s) {
+    // http://stackoverflow.com/questions/18729405/how-to-convert-utf8-string-to-byte-array
+    function toUTF8Array(str) {
+      var utf8 = [];
+      for (var i=0; i < str.length; i++) {
+        var charcode = str.charCodeAt(i);
+        if (charcode < 0x80) utf8.push(charcode);
+        else if (charcode < 0x800) {
+          utf8.push(0xc0 | (charcode >> 6),
+              0x80 | (charcode & 0x3f));
+        }
+        else if (charcode < 0xd800 || charcode >= 0xe000) {
+          utf8.push(0xe0 | (charcode >> 12),
+              0x80 | ((charcode>>6) & 0x3f),
+              0x80 | (charcode & 0x3f));
+        }
+        // surrogate pair
+        else {
+          i++;
+          // UTF-16 encodes 0x10000-0x10FFFF by
+          // subtracting 0x10000 and splitting the
+          // 20 bits of 0x0-0xFFFFF into two halves
+          charcode = 0x10000 + (((charcode & 0x3ff)<<10)
+            | (str.charCodeAt(i) & 0x3ff));
+          utf8.push(0xf0 | (charcode >>18),
+              0x80 | ((charcode>>12) & 0x3f),
+              0x80 | ((charcode>>6) & 0x3f),
+              0x80 | (charcode & 0x3f));
+        }
+      }
+      return utf8;
+    }
+    return toUTF8Array(s);
+  };
+
+}();
+
+(function (factory) {
+  if (true) {
+      !(__WEBPACK_AMD_DEFINE_ARRAY__ = [], __WEBPACK_AMD_DEFINE_FACTORY__ = (factory),
+		__WEBPACK_AMD_DEFINE_RESULT__ = (typeof __WEBPACK_AMD_DEFINE_FACTORY__ === 'function' ?
+		(__WEBPACK_AMD_DEFINE_FACTORY__.apply(exports, __WEBPACK_AMD_DEFINE_ARRAY__)) : __WEBPACK_AMD_DEFINE_FACTORY__),
+		__WEBPACK_AMD_DEFINE_RESULT__ !== undefined && (module.exports = __WEBPACK_AMD_DEFINE_RESULT__));
+  } else // removed by dead control flow
+{}
+}(function () {
+    return qrcode;
+}));
+
+
+/***/ }
+
+/******/ 	});
+/************************************************************************/
+/******/ 	// The module cache
+/******/ 	const __webpack_module_cache__ = {};
+/******/ 	
+/******/ 	// The require function
+/******/ 	function __webpack_require__(moduleId) {
+/******/ 		// Check if module is in cache
+/******/ 		const cachedModule = __webpack_module_cache__[moduleId];
+/******/ 		if (cachedModule !== undefined) {
+/******/ 			return cachedModule.exports;
+/******/ 		}
+/******/ 		// Create a new module (and put it into the cache)
+/******/ 		const module = __webpack_module_cache__[moduleId] = {
+/******/ 			// no module.id needed
+/******/ 			// no module.loaded needed
+/******/ 			exports: {}
+/******/ 		};
+/******/ 	
+/******/ 		// Execute the module function
+/******/ 		__webpack_modules__[moduleId](module, module.exports, __webpack_require__);
+/******/ 	
+/******/ 		// Return the exports of the module
+/******/ 		return module.exports;
+/******/ 	}
+/******/ 	
+/************************************************************************/
+/******/ 	/* webpack/runtime/compat get default export */
+/******/ 	// getDefaultExport function for compatibility with non-harmony modules
+/******/ 	__webpack_require__.n = (module) => {
+/******/ 		const getter = module && module.__esModule ?
+/******/ 			() => (module['default']) :
+/******/ 			() => (module);
+/******/ 		__webpack_require__.d(getter, { a: getter });
+/******/ 		return getter;
+/******/ 	};
+/******/ 	
+/******/ 	/* webpack/runtime/concatenation wrap */
+/******/ 	// wrap a concatenated module body as a lazy, memoized accessor; mod is
+/******/ 	// set before the body runs so re-entrant calls (require cycles) observe
+/******/ 	// the partial exports like Node.js
+/******/ 	__webpack_require__.cw = (body) => {
+/******/ 		var mod;
+/******/ 		return () => {
+/******/ 			if (body) {
+/******/ 				var fn = body;
+/******/ 				body = 0;
+/******/ 				mod = { exports: {} };
+/******/ 				fn.call(mod.exports, mod, mod.exports);
+/******/ 			}
+/******/ 			return mod.exports;
+/******/ 		};
+/******/ 	};
+/******/ 	
+/******/ 	/* webpack/runtime/define property getters */
+/******/ 	// define getter/value functions for harmony exports
+/******/ 	__webpack_require__.d = (exports, definition) => {
+/******/ 		for(var key in definition) {
+/******/ 			if(__webpack_require__.o(definition, key) && !__webpack_require__.o(exports, key)) {
+/******/ 				Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
+/******/ 			}
+/******/ 		}
+/******/ 	};
+/******/ 	
+/******/ 	/* webpack/runtime/hasOwnProperty shorthand */
+/******/ 	__webpack_require__.o = (obj, prop) => (Object.hasOwn(obj, prop));
+/******/ 	
+/******/ 	/* webpack/runtime/make namespace object */
+/******/ 	// define __esModule on exports
+/******/ 	__webpack_require__.r = (exports) => {
+/******/ 		Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
+/******/ 		Object.defineProperty(exports, '__esModule', { value: true });
+/******/ 	};
+/******/ 	
+/************************************************************************/
+let __webpack_exports__ = {};
+// This entry needs to be wrapped in an IIFE because it needs to be in strict mode.
+(() => {
+"use strict";
+// ESM COMPAT FLAG
+__webpack_require__.r(__webpack_exports__);
+
+// EXPORTS
+__webpack_require__.d(__webpack_exports__, {
+  COMPONENT_TYPES: () => (/* binding */ COMPONENT_TYPES),
+  PUCK_VERSION: () => (/* reexport */ (/* inlined export .PUCK_VERSION */"0.23.0")),
+  amountInWords: () => (/* reexport */ amountInWords),
+  applyPrintOptions: () => (/* reexport */ applyPrintOptions),
+  assetsUsed: () => (/* reexport */ assetsUsed),
+  componentDefaults: () => (/* binding */ componentDefaults),
+  evaluateCondition: () => (/* reexport */ evaluateCondition),
+  evaluateFormula: () => (/* reexport */ evaluateFormula),
+  evaluateGroup: () => (/* reexport */ evaluateGroup),
+  formatValue: () => (/* reexport */ formatValue),
+  migrateDesign: () => (/* binding */ migrateDesign),
+  planPages: () => (/* reexport */ planPages),
+  renderHtml: () => (/* binding */ renderHtml),
+  variablesUsed: () => (/* reexport */ variablesUsed)
+});
+
+// MODULE: external "fs"
+var external_fs_namespaceFn = /*#__PURE__*/__webpack_require__.cw((module) => {
+module.exports = require("fs");
+});
+
+// MODULE: external "path"
+var external_path_namespaceFn = /*#__PURE__*/__webpack_require__.cw((module) => {
+module.exports = require("path");
+});
+
+;// external "react"
+const external_react_namespaceObject = require("react");
+;// external "react-dom/server"
+const server_namespaceObject = require("react-dom/server");
+;// external "react/jsx-runtime"
+const jsx_runtime_namespaceObject = require("react/jsx-runtime");
+;// external "react-dom"
+const external_react_dom_namespaceObject = require("react-dom");
+;// ./src/template-builder/grid.ts
+// Header rows, the repeating rows and the sub-row are row numbers, so they move with an added or removed row.
+function shiftRowIndexes(ix, at, delta) {
+    const move = (i) => (delta > 0 ? (i >= at ? i + 1 : i) : i > at ? i - 1 : i);
+    const repeat_from = move(ix.repeat_from);
+    return {
+        header_rows: at < ix.header_rows ? Math.max(0, ix.header_rows + delta) : ix.header_rows,
+        repeat_from,
+        repeat_to: delta > 0 ? move(ix.repeat_to) : ix.repeat_to >= at ? Math.max(repeat_from, ix.repeat_to - 1) : ix.repeat_to,
+        ...(ix.sub_row !== undefined ? { sub_row: move(ix.sub_row) } : {}),
+        // The subtotal row moves with its row and is cleared when that row is deleted.
+        ...(ix.group_total_row !== undefined && ix.group_total_row >= 0
+            ? { group_total_row: delta < 0 && ix.group_total_row === at ? -1 : move(ix.group_total_row) }
+            : {}),
+    };
+}
+function insertRow(rows, columns, at) {
+    return [...rows.slice(0, at), { cells: Array(columns).fill("") }, ...rows.slice(at)];
+}
+function deleteRow(rows, at) {
+    return rows.filter((_, i) => i !== at);
+}
+// ---- Column spans (list formats): spans[c] is how many columns cell c covers; 0 marks a covered cell.
+function spanCells(row, columns) {
+    const out = [];
+    for (let c = 0; c < columns;) {
+        const span = Math.max(1, Math.min(row.spans?.[c] || 1, columns - c));
+        out.push({ c, span });
+        c += span;
+    }
+    return out;
+}
+const cleanSpans = (spans) => (spans.some((s) => s !== 1) ? spans : undefined);
+function withSpans(row, spans) {
+    const next = { ...row };
+    if (spans)
+        next.spans = spans;
+    else
+        delete next.spans;
+    return next;
+}
+// Makes cell c cover n columns. The cells it now covers keep their text, but it is not printed.
+function setSpan(row, columns, c, n) {
+    const spans = Array(columns).fill(1);
+    spanCells(row, columns).forEach((s) => {
+        spans[s.c] = s.span;
+        for (let i = s.c + 1; i < s.c + s.span; i++)
+            spans[i] = 0;
+    });
+    // Free the old span of c, then cover the next n - 1 cells, splitting any span they started.
+    const old = spans[c] || 1;
+    for (let i = c + 1; i < c + old; i++)
+        spans[i] = 1;
+    const span = Math.max(1, Math.min(n, columns - c));
+    spans[c] = span;
+    for (let i = c + 1; i < c + span; i++) {
+        const own = spans[i];
+        spans[i] = 0;
+        if (own > 1 && i + own > c + span)
+            for (let k = c + span; k < i + own; k++)
+                spans[k] = 1;
+    }
+    return withSpans(row, cleanSpans(spans));
+}
+function insertColumn(rows, at) {
+    return rows.map((row) => {
+        let spans = row.spans;
+        if (spans) {
+            const anchor = spanCells(row, row.cells.length).find((s) => s.c < at && at < s.c + s.span);
+            spans = [...spans.slice(0, at), anchor ? 0 : 1, ...spans.slice(at)];
+            if (anchor)
+                spans[anchor.c] = anchor.span + 1;
+        }
+        return withSpans({
+            ...row,
+            cells: [...row.cells.slice(0, at), "", ...row.cells.slice(at)],
+            ...(row.styles ? { styles: [...row.styles.slice(0, at), null, ...row.styles.slice(at)] } : {}),
+        }, spans && cleanSpans(spans));
+    });
+}
+function deleteColumn(rows, at) {
+    return rows.map((row) => {
+        let spans = row.spans ? [...row.spans] : undefined;
+        let cells = [...row.cells];
+        if (spans) {
+            const s = spanCells(row, row.cells.length).find((x) => x.c <= at && at < x.c + x.span);
+            if (s && s.span > 1) {
+                // The span loses one column; if its first column goes, the next column takes over its text.
+                if (s.c === at) {
+                    spans[at + 1] = s.span - 1;
+                    cells[at + 1] = cells[at];
+                }
+                else
+                    spans[s.c] = s.span - 1;
+            }
+            spans = spans.filter((_, j) => j !== at);
+        }
+        cells = cells.filter((_, j) => j !== at);
+        return withSpans({ ...row, cells, ...(row.styles ? { styles: row.styles.filter((_, j) => j !== at) } : {}) }, spans && cleanSpans(spans));
+    });
+}
+// Column settings move with an added or removed column.
+function shiftColumns(cols, at, delta) {
+    if (!cols)
+        return cols;
+    return delta > 0 ? [...cols.slice(0, at), null, ...cols.slice(at)] : cols.filter((_, j) => j !== at);
+}
+// Applies a style change to every cell of a range, creating the styles list where a row has none.
+function styleRange(rows, range, patch) {
+    return rows.map((row, r) => {
+        if (r < range.r1 || r > range.r2)
+            return row;
+        const styles = Array.from({ length: row.cells.length }, (_, c) => row.styles?.[c] ?? null);
+        for (let c = range.c1; c <= Math.min(range.c2, row.cells.length - 1); c++)
+            styles[c] = patch(styles[c]);
+        return { ...row, styles };
+    });
+}
+// What a grid cell shows while it isn't being edited: field labels instead of raw keys, one line.
+function cellPreview(text, label) {
+    const named = (key) => label(key) ?? key;
+    return text
+        .replace(/\{(=?)([^{}]*)\}/g, (_, formula, body) => formula ? `= ${body.trim().replace(/[a-z_]+\.[a-z_0-9.]+/g, named)}` : named(body.trim()))
+        .replace(/\n/g, " ↵ ");
+}
+function rowSplit(row) {
+    const n = Math.max(1, row.cells.length);
+    const s = row.split;
+    return s && s.length === n && s.every((w) => w > 0) ? s : Array(n).fill(1);
+}
+// Every box edge of every row becomes a column edge, so each box spans whole columns.
+function fixedLayout(rows) {
+    const edges = new Set([0, 10000]);
+    const rowEdges = rows.map((row) => {
+        const split = rowSplit(row);
+        const total = split.reduce((x, y) => x + y, 0);
+        let at = 0;
+        return split.map((w) => {
+            at += w;
+            const e = Math.round((at / total) * 10000);
+            edges.add(e);
+            return e;
+        });
+    });
+    const sorted = [...edges].sort((a, b) => a - b);
+    const widths = sorted.slice(1).map((e, i) => (e - sorted[i]) / 100);
+    const spans = rowEdges.map((ends) => {
+        let from = 0;
+        return ends.map((e) => {
+            const span = sorted.indexOf(e) - sorted.indexOf(from);
+            from = e;
+            return span;
+        });
+    });
+    return { widths, spans };
+}
+function boxesToColumns(rows) {
+    const { widths, spans } = fixedLayout(rows);
+    return {
+        columns: widths.length,
+        widths,
+        rows: rows.map((row, r) => {
+            const cells = [];
+            const styles = [];
+            const rowSpans = [];
+            spans[r].forEach((span, b) => {
+                cells.push(row.cells[b] ?? "", ...Array(span - 1).fill(""));
+                styles.push(row.styles?.[b] ?? null, ...Array(span - 1).fill(null));
+                rowSpans.push(span, ...Array(span - 1).fill(0));
+            });
+            const next = { cells, ...(row.height_mm ? { height_mm: row.height_mm } : {}) };
+            if (row.styles)
+                next.styles = styles;
+            return withSpans(next, cleanSpans(rowSpans));
+        }),
+    };
+}
+function normalizeTable(p) {
+    const grid = p.grid;
+    if (!grid)
+        return p;
+    const rowsIn = grid.rows;
+    // Interim Fixed-grid boxes → one cell per column with spans; the box widths become relative column widths.
+    if (!Array.isArray(grid.merges) && rowsIn.some((r) => r.split)) {
+        const out = boxesToColumns(rowsIn);
+        return { ...p, grid: { columns: out.columns, rows: out.rows }, widths: out.widths.join(",") };
+    }
+    if (!Array.isArray(grid.merges))
+        return p;
+    const merges = grid.merges;
+    const columns = Math.max(1, grid.columns);
+    // A horizontal merge becomes a span on each row it covered; a merge going down is dropped (its text is in the top
+    // cell; the cells under it were empty).
+    const rows = grid.rows.map((row, r) => {
+        const cells = Array.from({ length: columns }, (_, c) => row.cells[c] ?? "");
+        const spans = Array(columns).fill(1);
+        merges
+            .filter((m) => m.cs > 1 && m.r <= r && r < m.r + m.rs)
+            .forEach(({ c, cs }) => {
+            spans[c] = Math.min(cs, columns - c);
+            for (let i = c + 1; i < c + cs && i < columns; i++)
+                spans[i] = 0;
+        });
+        return withSpans({ ...row, cells }, cleanSpans(spans));
+    });
+    const { merges: _drop, ...rest } = grid;
+    return { ...p, grid: { ...rest, rows } };
+}
+// Converts every Table in a saved design (including tables inside header / footer slots). Returns the same object
+// when nothing needed converting, so a design that is already current is never re-rendered.
+function normalizeDesign(design) {
+    const walk = (node) => {
+        if (Array.isArray(node)) {
+            const out = node.map(walk);
+            return out.some((x, i) => x !== node[i]) ? out : node;
+        }
+        if (!node || typeof node !== "object")
+            return node;
+        const o = node;
+        let next = o;
+        for (const [k, v] of Object.entries(o)) {
+            const w = walk(v);
+            if (w !== v) {
+                if (next === o)
+                    next = { ...o };
+                next[k] = w;
+            }
+        }
+        if (next.type === "Table" && next.props && typeof next.props === "object") {
+            const props = normalizeTable(next.props);
+            if (props !== next.props) {
+                if (next === o)
+                    next = { ...o };
+                next.props = props;
+            }
+        }
+        return next;
+    };
+    return walk(design);
+}
+const ALIGN_NEXT = (/* unused pure expression or super */ null && ({ left: "center", center: "right", right: undefined }));
+// The props to change, or null when the edit cannot be made (e.g. removing the last row).
+function applyTableEdit(p, e) {
+    const columns = Math.max(1, p.grid.columns);
+    const rows = p.grid.rows.map((row) => ({ ...row, cells: Array.from({ length: columns }, (_, c) => row.cells[c] ?? "") }));
+    const ix = {
+        header_rows: p.header_rows,
+        repeat_from: p.repeat_from,
+        repeat_to: p.repeat_to,
+        ...(p.sub_row !== undefined ? { sub_row: p.sub_row } : {}),
+        ...(p.group_total_row !== undefined ? { group_total_row: p.group_total_row } : {}),
+    };
+    const grid = (next) => ({ ...p.grid, rows, ...next });
+    switch (e.kind) {
+        case "addRow":
+            return { grid: grid({ rows: insertRow(rows, columns, e.at) }), ...shiftRowIndexes(ix, e.at, 1) };
+        case "removeRow":
+            return rows.length > 1 ? { grid: grid({ rows: deleteRow(rows, e.at) }), ...shiftRowIndexes(ix, e.at, -1) } : null;
+        case "addCol":
+            return { grid: grid({ columns: columns + 1, rows: insertColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, 1) }) };
+        case "removeCol":
+            return columns > 1 ? { grid: grid({ columns: columns - 1, rows: deleteColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, -1) }) } : null;
+        case "bold":
+        case "align": {
+            const old = (rows[e.r]?.styles?.[e.c] ?? {});
+            const patch = e.kind === "bold" ? { bold: !old.bold } : { align: ALIGN_NEXT[old.align ?? "left"] };
+            return {
+                grid: grid({
+                    rows: styleRange(rows, { r1: e.r, r2: e.r, c1: e.c, c2: e.c }, (s) => {
+                        const next = { ...(s || {}), ...patch };
+                        Object.keys(next).forEach((k) => (next[k] === undefined || next[k] === false) && delete next[k]);
+                        return Object.keys(next).length ? next : null;
+                    }),
+                }),
+            };
+        }
+        case "span":
+            return { grid: grid({ rows: rows.map((row, r) => (r === e.r ? setSpan(row, columns, e.c, e.n) : row)) }) };
+        case "style": {
+            if (!rows[e.r] || e.c >= columns)
+                return null;
+            return {
+                grid: grid({
+                    rows: styleRange(rows, { r1: e.r, r2: e.r, c1: e.c, c2: e.c }, (s) => {
+                        const next = { ...(s || {}), ...e.patch };
+                        Object.keys(next).forEach((k) => (next[k] === undefined || next[k] === false || next[k] === "") && delete next[k]);
+                        return Object.keys(next).length ? next : null;
+                    }),
+                }),
+            };
+        }
+        case "height": {
+            if (!rows[e.r])
+                return null;
+            const mm = Math.max(0, Math.round(e.mm * 10) / 10);
+            return {
+                grid: grid({
+                    rows: rows.map((row, r) => {
+                        if (r !== e.r)
+                            return row;
+                        const next = { ...row };
+                        if (mm > 0)
+                            next.height_mm = mm;
+                        else
+                            delete next.height_mm;
+                        return next;
+                    }),
+                }),
+            };
+        }
+        case "repeat": {
+            if (!rows[e.r])
+                return null;
+            if (!e.list)
+                return { grid: grid({}), repeat_list: "" };
+            return {
+                grid: grid({}),
+                repeat_list: e.list,
+                repeat_from: e.r,
+                repeat_to: e.r,
+                header_rows: Math.min(p.header_rows, e.r),
+                ...(p.format === "fixed" ? { format: "rows" } : {}),
+            };
+        }
+        case "text":
+            if (!rows[e.r] || e.c >= columns)
+                return null;
+            return { grid: grid({ rows: rows.map((row, r) => (r === e.r ? { ...row, cells: row.cells.map((t, c) => (c === e.c ? e.text : t)) } : row)) }) };
+    }
+}
+// ---- Too-wide tables
+const MIN_COLUMN_MM = 15;
+// Column parts of a too-wide table: the visible columns packed into the page width in order; parts after the first
+// repeat the first repeat_columns columns. One part when it fits or splitting is off.
+function wideChunks(p, visible, printable) {
+    if (p.wide?.when_too_wide !== "split" || !printable || p.format === "transposed")
+        return [visible];
+    const mm = (c) => p.grid.cols?.[c]?.width_mm || p.grid.cols?.[c]?.min_width_mm || MIN_COLUMN_MM;
+    const maxCols = p.wide.max_columns && p.wide.max_columns > 0 ? p.wide.max_columns : Infinity;
+    if (visible.reduce((s, c) => s + mm(c), 0) <= printable && visible.length <= maxCols)
+        return [visible];
+    const repeat = visible.slice(0, Math.max(0, Math.min(p.wide.repeat_columns ?? 1, visible.length - 1)));
+    const repeatMm = repeat.reduce((s, c) => s + mm(c), 0);
+    // Repeating is dropped when the repeated columns leave no room.
+    const keep = repeatMm < printable * 0.6 ? repeat : [];
+    const room = printable - keep.reduce((s, c) => s + mm(c), 0);
+    const rest = visible.filter((c) => !keep.includes(c));
+    const chunks = [];
+    let cur = [];
+    let used = 0;
+    // "Show at most N columns" caps each part (the repeated columns included).
+    const perPart = Math.max(1, maxCols - keep.length);
+    rest.forEach((c) => {
+        if (cur.length && (used + mm(c) > room || cur.length >= perPart)) {
+            chunks.push(cur);
+            cur = [];
+            used = 0;
+        }
+        cur.push(c);
+        used += mm(c);
+    });
+    if (cur.length)
+        chunks.push(cur);
+    return chunks.map((ch) => [...keep, ...ch]);
+}
+// ---- Dragging a column border on the canvas
+// Moves the border before column `index` by `delta` px: the columns on either side change, the rest stay. Neither
+// column goes below min px.
+function resizeWidths(widths, index, delta, min = 12) {
+    if (index <= 0 || index >= widths.length)
+        return widths;
+    const left = widths[index - 1];
+    const right = widths[index];
+    const d = Math.max(min - left, Math.min(right - min, delta));
+    return widths.map((w, i) => (i === index - 1 ? w + d : i === index ? w - d : w));
+}
+// Widths in px as relative percentages that add up to 100 (for the table's "Column widths" or a row of columns).
+function toPercents(widths) {
+    const total = widths.reduce((a, b) => a + b, 0) || 1;
+    const pct = widths.map((w) => Math.round((w / total) * 1000) / 10);
+    const drift = Math.round((100 - pct.reduce((a, b) => a + b, 0)) * 10) / 10;
+    pct[pct.length - 1] = Math.round((pct[pct.length - 1] + drift) * 10) / 10;
+    return pct;
+}
+// Relative column widths (any units) with minimum widths in mm on a printable width: columns below their minimum are
+// raised to it and the others give up the space in proportion. Returns percentages; unchanged when nothing is below.
+function applyMinWidths(rel, minMm, printableMm) {
+    const total = rel.reduce((a, b) => a + b, 0) || 1;
+    let mm = rel.map((w) => (w / total) * printableMm);
+    for (let pass = 0; pass < rel.length; pass++) {
+        const short = mm.map((w, i) => (minMm[i] ?? 0) - w);
+        const need = short.reduce((a, d) => a + Math.max(0, d), 0);
+        if (need <= 0.01)
+            break;
+        const free = mm.map((w, i) => (short[i] < 0 ? w - (minMm[i] ?? 0) : 0));
+        const spare = free.reduce((a, b) => a + b, 0);
+        if (spare <= 0)
+            break;
+        const take = Math.min(need, spare);
+        mm = mm.map((w, i) => (short[i] > 0 ? minMm[i] : w - (free[i] / spare) * take));
+    }
+    return mm.map((w) => (w / printableMm) * 100);
+}
+// The grid with every repeating column copied once per item (none when the list is empty). A cell spanning over a
+// repeating column spans all of its copies. Relative widths repeat with their columns. null when nothing repeats.
+function expandColumns(grid, widths, listItems) {
+    const n = grid.columns;
+    const lists = Array.from({ length: n }, (_, c) => grid.cols?.[c]?.repeat_list || "");
+    if (!lists.some(Boolean))
+        return null;
+    const itemsOf = lists.map((key) => (key ? listItems(key) : null));
+    const count = itemsOf.map((items) => (items ? items.length : 1));
+    const src = [];
+    const items = [];
+    for (let c = 0; c < n; c++) {
+        if (itemsOf[c])
+            itemsOf[c].forEach((item) => (src.push(c), items.push(item)));
+        else
+            src.push(c), items.push(undefined);
+    }
+    const rows = grid.rows.map((row) => {
+        const cells = [];
+        const styles = [];
+        const spans = [];
+        spanCells(row, n).forEach(({ c, span }) => {
+            const wide = Array.from({ length: span }, (_, k) => count[c + k]).reduce((a, b) => a + b, 0);
+            if (!wide)
+                return;
+            const text = row.cells[c] ?? "";
+            const style = (row.styles?.[c] ?? null);
+            if (span === 1 && lists[c]) {
+                for (let k = 0; k < wide; k++)
+                    (cells.push(text), styles.push(style), spans.push(1));
+                return;
+            }
+            cells.push(text);
+            styles.push(style);
+            spans.push(wide);
+            for (let k = 1; k < wide; k++)
+                (cells.push(""), styles.push(null), spans.push(0));
+        });
+        const next = { ...row, cells };
+        if (styles.some(Boolean))
+            next.styles = styles;
+        else
+            delete next.styles;
+        if (spans.some((s) => s !== 1))
+            next.spans = spans;
+        else
+            delete next.spans;
+        return next;
+    });
+    const cols = grid.cols ? src.map((c) => (grid.cols[c] ? (({ repeat_list: _r, ...rest }) => (Object.keys(rest).length ? rest : null))(grid.cols[c]) : null)) : undefined;
+    const typed = (widths || "").split(",").map((w) => w.trim());
+    const expandedWidths = typed.length === n && typed.every((w) => Number(w) > 0) ? src.map((c) => typed[c]).join(",") : "";
+    return { grid: { ...grid, columns: src.length, rows, ...(cols ? { cols } : {}) }, widths: expandedWidths, src, items };
+}
+
+;// ./src/template-builder/formula.ts
+const FORMULA_FUNCTIONS = ["sum", "sum_by", "count", "min", "max", "avg", "round", "if", "days_between", "words", "words_intl", "upper", "convert", "lookup"];
+function tokenize(src) {
+    const out = [];
+    let i = 0;
+    while (i < src.length) {
+        const c = src[i];
+        if (/\s/.test(c)) {
+            i++;
+        }
+        else if (/[0-9.]/.test(c)) {
+            let j = i;
+            while (j < src.length && /[0-9.]/.test(src[j]))
+                j++;
+            out.push({ t: "num", v: src.slice(i, j) });
+            i = j;
+        }
+        else if (c === '"' || c === "'") {
+            const j = src.indexOf(c, i + 1);
+            if (j < 0)
+                throw new Error("Unclosed text");
+            out.push({ t: "str", v: src.slice(i + 1, j) });
+            i = j + 1;
+        }
+        else if (/[A-Za-z_]/.test(c)) {
+            let j = i;
+            while (j < src.length && /[A-Za-z0-9_.]/.test(src[j]))
+                j++;
+            out.push({ t: "id", v: src.slice(i, j) });
+            i = j;
+        }
+        else if (c === "(" || c === ")" || c === ",") {
+            out.push({ t: c, v: c });
+            i++;
+        }
+        else {
+            const two = src.slice(i, i + 2);
+            if ([">=", "<=", "!=", "=="].includes(two)) {
+                out.push({ t: "op", v: two === "==" ? "=" : two });
+                i += 2;
+            }
+            else if ("+-*/×÷<>=".includes(c)) {
+                out.push({ t: "op", v: c === "×" ? "*" : c === "÷" ? "/" : c });
+                i++;
+            }
+            else {
+                throw new Error(`Unexpected "${c}"`);
+            }
+        }
+    }
+    return out;
+}
+function parseFormula(src) {
+    const tokens = tokenize(src);
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const take = (t) => {
+        const tok = tokens[pos];
+        if (!tok || (t && tok.t !== t))
+            throw new Error(`Expected ${t ?? "a value"}`);
+        pos++;
+        return tok;
+    };
+    const isOp = (...ops) => peek()?.t === "op" && ops.includes(peek().v);
+    function comparison() {
+        let a = additive();
+        while (isOp(">", "<", ">=", "<=", "=", "!=")) {
+            const op = take().v;
+            a = { k: "bin", op, a, b: additive() };
+        }
+        return a;
+    }
+    function additive() {
+        let a = multiplicative();
+        while (isOp("+", "-")) {
+            const op = take().v;
+            a = { k: "bin", op, a, b: multiplicative() };
+        }
+        return a;
+    }
+    function multiplicative() {
+        let a = unary();
+        while (isOp("*", "/")) {
+            const op = take().v;
+            a = { k: "bin", op, a, b: unary() };
+        }
+        return a;
+    }
+    function unary() {
+        if (isOp("-")) {
+            take();
+            return { k: "neg", a: unary() };
+        }
+        return primary();
+    }
+    function primary() {
+        const tok = take();
+        if (tok.t === "num")
+            return { k: "num", v: Number(tok.v) };
+        if (tok.t === "str")
+            return { k: "str", v: tok.v };
+        if (tok.t === "(") {
+            const inner = comparison();
+            take(")");
+            return inner;
+        }
+        if (tok.t === "id") {
+            if (peek()?.t === "(") {
+                const fn = tok.v.toLowerCase();
+                if (!FORMULA_FUNCTIONS.includes(fn))
+                    throw new Error(`Unknown function ${tok.v}`);
+                take("(");
+                const args = [];
+                if (peek()?.t !== ")") {
+                    args.push(comparison());
+                    while (peek()?.t === ",") {
+                        take(",");
+                        args.push(comparison());
+                    }
+                }
+                take(")");
+                return { k: "call", fn, args };
+            }
+            return { k: "ref", path: tok.v };
+        }
+        throw new Error("Unexpected token");
+    }
+    const node = comparison();
+    if (pos < tokens.length)
+        throw new Error("Unexpected text after the formula");
+    return node;
+}
+const toNum = (v) => {
+    const n = typeof v === "number" ? v : Number(v);
+    return Number.isFinite(n) ? n : 0;
+};
+function listItems(path, scope) {
+    const listKey = scope.listOf(path);
+    if (listKey)
+        return { items: scope.values[listKey] || [], field: path };
+    const items = scope.values[path];
+    return { items: Array.isArray(items) ? items : [], field: "" };
+}
+function evalNode(node, scope) {
+    switch (node.k) {
+        case "num":
+            return node.v;
+        case "str":
+            return node.v;
+        case "ref":
+            return scope.item && node.path in scope.item ? scope.item[node.path] : scope.values[node.path];
+        case "neg":
+            return -toNum(evalNode(node.a, scope));
+        case "bin": {
+            const a = evalNode(node.a, scope);
+            const b = evalNode(node.b, scope);
+            switch (node.op) {
+                case "+":
+                    return typeof a === "string" || typeof b === "string" ? `${a ?? ""}${b ?? ""}` : toNum(a) + toNum(b);
+                case "-":
+                    return toNum(a) - toNum(b);
+                case "*":
+                    return toNum(a) * toNum(b);
+                case "/":
+                    return toNum(b) === 0 ? null : toNum(a) / toNum(b);
+                case ">":
+                    return toNum(a) > toNum(b);
+                case "<":
+                    return toNum(a) < toNum(b);
+                case ">=":
+                    return toNum(a) >= toNum(b);
+                case "<=":
+                    return toNum(a) <= toNum(b);
+                case "=":
+                    return String(a ?? "") === String(b ?? "");
+                case "!=":
+                    return String(a ?? "") !== String(b ?? "");
+            }
+            return null;
+        }
+        case "call": {
+            const { fn, args } = node;
+            // sum_by(amount, currency): one total per currency, e.g. "USD 2,700.00 + INR 22,500.00" for mixed charges.
+            if (fn === "sum_by") {
+                const [amount, group] = args;
+                if (!amount || amount.k !== "ref" || !group || group.k !== "ref")
+                    throw new Error("sum_by() needs an amount field and a currency field");
+                const { items, field } = listItems(amount.path, scope);
+                const totals = new Map();
+                items.forEach((it) => {
+                    const key = String((field ? it[group.path] : undefined) ?? scope.values[group.path] ?? "");
+                    totals.set(key, (totals.get(key) ?? 0) + toNum(field ? it[field] : it));
+                });
+                return [...totals.entries()]
+                    .map(([code, n]) => `${code ? `${code} ` : ""}${n.toLocaleString(code === "INR" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+                    .join(" + ");
+            }
+            if (["sum", "count", "min", "max", "avg"].includes(fn)) {
+                const arg = args[0];
+                if (!arg || arg.k !== "ref")
+                    throw new Error(`${fn}() needs a field`);
+                const { items, field } = listItems(arg.path, scope);
+                if (fn === "count")
+                    return items.length;
+                const nums = items.map((it) => toNum(field ? it[field] : it));
+                if (!nums.length)
+                    return fn === "sum" ? 0 : null;
+                if (fn === "sum")
+                    return nums.reduce((s, n) => s + n, 0);
+                if (fn === "min")
+                    return Math.min(...nums);
+                if (fn === "max")
+                    return Math.max(...nums);
+                return nums.reduce((s, n) => s + n, 0) / nums.length;
+            }
+            if (fn === "lookup") {
+                // lookup(list, match_field, value, value_field): the value_field of the first item of list (the row item's
+                // own list, or a record list) whose match_field equals value. For columns from data, e.g.
+                // lookup(charge.rates, rate.type, type.code, rate.amount). Field arguments are names, not values.
+                const [list, match, value, field] = args;
+                const name = (n) => (n?.k === "ref" ? n.path : n?.k === "str" ? n.v : "");
+                if (!list || list.k !== "ref" || !name(match) || !value || !name(field))
+                    throw new Error("lookup() needs a list, a field to match, a value and the field to print");
+                const fromItem = scope.item?.[list.path];
+                const items = (Array.isArray(fromItem) ? fromItem : Array.isArray(scope.values[list.path]) ? scope.values[list.path] : []);
+                const want = String(evalNode(value, scope) ?? "").toLowerCase();
+                const hit = items.find((it) => String(it?.[name(match)] ?? "").toLowerCase() === want);
+                return hit ? hit[name(field)] ?? null : null;
+            }
+            const v = args.map((a) => evalNode(a, scope));
+            switch (fn) {
+                case "round": {
+                    const p = 10 ** toNum(v[1] ?? 0);
+                    return Math.round(toNum(v[0]) * p) / p;
+                }
+                case "if":
+                    return v[0] ? v[1] : v[2];
+                case "days_between": {
+                    const a = new Date(String(v[0])).getTime();
+                    const b = new Date(String(v[1])).getTime();
+                    return Number.isNaN(a) || Number.isNaN(b) ? null : Math.round((b - a) / 86400000);
+                }
+                case "words":
+                    return amountInWords(toNum(v[0]));
+                case "words_intl":
+                    return amountInWordsIntl(toNum(v[0]), v[1] === undefined ? "" : String(v[1]));
+                case "upper":
+                    return String(v[0] ?? "").toUpperCase();
+                case "convert": {
+                    // convert(amount, from, to): through the company's rates in the record; no rate → empty, never a wrong number.
+                    if (v[0] === null || v[0] === undefined || v[0] === "")
+                        return null;
+                    const out = scope.convert?.(toNum(v[0]), String(v[1] ?? ""), String(v[2] ?? "")) ?? null;
+                    return out === null ? null : Math.round(out * 100) / 100;
+                }
+            }
+            return null;
+        }
+    }
+}
+function evaluateFormula(src, scope) {
+    try {
+        return { value: evalNode(parseFormula(src), scope) };
+    }
+    catch (e) {
+        return { value: null, error: e.message };
+    }
+}
+function formulaRefs(src) {
+    const refs = [];
+    try {
+        const walk = (n) => {
+            if (n.k === "ref")
+                refs.push(n.path);
+            else if (n.k === "neg")
+                walk(n.a);
+            else if (n.k === "bin") {
+                walk(n.a);
+                walk(n.b);
+            }
+            else if (n.k === "call")
+                n.args.forEach(walk);
+        };
+        walk(parseFormula(src));
+    }
+    catch {
+        // A formula that does not parse uses no fields.
+    }
+    return refs;
+}
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+function belowHundred(n) {
+    return n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ""}`;
+}
+function belowThousand(n) {
+    const h = Math.floor(n / 100);
+    const rest = n % 100;
+    return [h ? `${ONES[h]} Hundred` : "", rest ? belowHundred(rest) : ""].filter(Boolean).join(" ");
+}
+// Indian grouping (lakh, crore), as Indian business documents print amounts.
+function amountInWords(amount) {
+    if (!Number.isFinite(amount))
+        return "";
+    const negative = amount < 0;
+    const abs = Math.abs(amount);
+    let whole = Math.floor(abs);
+    const paise = Math.round((abs - whole) * 100);
+    if (whole === 0 && paise === 0)
+        return "Zero Only";
+    const parts = [];
+    const crore = Math.floor(whole / 10000000);
+    whole %= 10000000;
+    const lakh = Math.floor(whole / 100000);
+    whole %= 100000;
+    const thousand = Math.floor(whole / 1000);
+    whole %= 1000;
+    if (crore)
+        parts.push(`${belowThousand(crore)} Crore`);
+    if (lakh)
+        parts.push(`${belowHundred(lakh)} Lakh`);
+    if (thousand)
+        parts.push(`${belowHundred(thousand)} Thousand`);
+    if (whole)
+        parts.push(belowThousand(whole));
+    let text = parts.join(" ");
+    if (paise)
+        text += `${text ? " and " : ""}${belowHundred(paise)} Paise`;
+    return `${negative ? "Minus " : ""}${text} Only`;
+}
+// International grouping (thousand, million, billion) with cents, e.g. "USD Two Thousand Four Hundred and Fifty Cents
+// Only"; currency is the code or name printed first (optional).
+function amountInWordsIntl(amount, currency = "") {
+    if (!Number.isFinite(amount))
+        return "";
+    const negative = amount < 0;
+    const abs = Math.abs(amount);
+    let whole = Math.floor(abs);
+    const cents = Math.round((abs - whole) * 100);
+    const parts = [];
+    const scales = [
+        [1e12, "Trillion"],
+        [1e9, "Billion"],
+        [1e6, "Million"],
+        [1e3, "Thousand"],
+    ];
+    for (const [size, name] of scales) {
+        const n = Math.floor(whole / size);
+        if (n)
+            parts.push(`${belowThousand(n)} ${name}`);
+        whole %= size;
+    }
+    if (whole)
+        parts.push(belowThousand(whole));
+    let text = parts.join(" ") || (cents ? "" : "Zero");
+    if (cents)
+        text += `${text ? " and " : ""}${belowHundred(cents)} Cent${cents === 1 ? "" : "s"}`;
+    return `${currency ? `${currency} ` : ""}${negative ? "Minus " : ""}${text} Only`;
+}
+
+;// ./src/template-builder/formats.ts
+// Value formatting that needs no other module, so Node's test runner can load it directly.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const SUFFIX = { 1: "st", 2: "nd", 3: "rd" };
+const ordinal = (d) => (d % 100 >= 11 && d % 100 <= 13 ? `${d}th` : `${d}${SUFFIX[d % 10] ?? "th"}`);
+const DATE_STYLES = ["date", "date_ordinal", "date_numeric", "datetime", "date_slash", "date_long", "date_us", "date_iso", "time"];
+function formatDate(raw, style) {
+    const d = new Date(String(raw));
+    if (Number.isNaN(d.getTime()))
+        return String(raw);
+    const pad = (n) => String(n).padStart(2, "0");
+    const dd = pad(d.getDate());
+    const mm = pad(d.getMonth() + 1);
+    const yyyy = d.getFullYear();
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    switch (style) {
+        case "date_ordinal":
+            return `${ordinal(d.getDate())} ${MONTHS[d.getMonth()]}, ${yyyy}`;
+        case "date_numeric":
+            return `${dd}-${mm}-${yyyy}`;
+        case "date_slash":
+            return `${dd}/${mm}/${yyyy}`;
+        case "date_long":
+            return `${dd} ${MONTHS_LONG[d.getMonth()]} ${yyyy}`;
+        case "date_us":
+            return `${MONTHS[d.getMonth()]} ${dd}, ${yyyy}`;
+        case "date_iso":
+            return `${yyyy}-${mm}-${dd}`;
+        case "time":
+            return time;
+        case "datetime":
+            return `${dd}-${MONTHS[d.getMonth()]}-${yyyy} ${time}`;
+        default:
+            return `${dd}-${MONTHS[d.getMonth()]}-${yyyy}`;
+    }
+}
+function formatNumber(raw, minDecimals, maxDecimals, locale, grouping = true) {
+    const n = Number(raw);
+    if (Number.isNaN(n))
+        return String(raw);
+    return n.toLocaleString(locale, { minimumFractionDigits: minDecimals, maximumFractionDigits: maxDecimals, useGrouping: grouping });
+}
+// Rounds half away from zero (1.005 → 1.01, -2.5 → -3), once, at the end.
+function roundMoney(n, decimals = 2) {
+    const f = 10 ** decimals;
+    return (Math.sign(n) * Math.round(Math.abs(n) * f + 1e-9)) / f;
+}
+function applyCase(text, c) {
+    if (c === "upper")
+        return text.toUpperCase();
+    if (c === "lower")
+        return text.toLowerCase();
+    if (c === "title")
+        return text.toLowerCase().replace(/(^|[\s(/-])(\p{L})/gu, (_, sep, ch) => sep + ch.toUpperCase());
+    return text;
+}
+// An amount in currency `from`, in currency `to`, through the base currency. null when a rate is missing.
+function convertAmount(amount, from, to, rates, fromRate) {
+    if (!from || !to)
+        return null;
+    if (from === to)
+        return amount;
+    const rf = fromRate && fromRate > 0 ? fromRate : rates[from];
+    const rt = rates[to];
+    if (!(rf > 0) || !(rt > 0))
+        return null;
+    return (amount * rf) / rt;
+}
+// Builds the rates from a list of { currency, to_base } items in the record (plus the base at 1).
+function ratesFrom(list, base, currencyKey = "rate.currency", rateKey = "rate.to_base") {
+    const rates = {};
+    if (Array.isArray(list))
+        list.forEach((r) => {
+            const code = String(r?.[currencyKey] ?? "");
+            const rate = Number(r?.[rateKey]);
+            if (code && rate > 0)
+                rates[code] = rate;
+        });
+    if (base)
+        rates[String(base)] = 1;
+    return rates;
+}
+// Where the record keeps the company's exchange rates and its base currency.
+const RATES_KEY = "company.exchange_rates";
+const BASE_CURRENCY_KEY = "company.default_currency";
+const LIST_SEP = { comma: ", ", newline: "\n", slash: " / ", and: ", " };
+const DEFAULT_LIST_MORE = "and {n} more";
+// Joins list items, keeping only the first `max` and then "and N more". "and" joins the last two with " and ".
+function joinList(items, opts = {}) {
+    const shown = items.filter((x) => x !== "");
+    const max = opts.list_max && opts.list_max > 0 ? opts.list_max : shown.length;
+    const head = shown.slice(0, max);
+    const rest = shown.length - head.length;
+    const sep = LIST_SEP[opts.list_join ?? "comma"];
+    let text = opts.list_join === "and" && !rest && head.length > 1 ? `${head.slice(0, -1).join(sep)} and ${head[head.length - 1]}` : head.join(sep);
+    if (rest > 0)
+        text += `${opts.list_join === "newline" ? "\n" : " "}${(opts.list_more || DEFAULT_LIST_MORE).replace(/\{n\}/g, String(rest))}`;
+    return text;
+}
+const UNIT_OF = {
+    KG: "kg", KGS: "kg", KILOGRAM: "kg", KILOGRAMS: "kg",
+    LB: "lb", LBS: "lb", POUND: "lb", POUNDS: "lb",
+    MT: "mt", MTS: "mt", TONNE: "mt", TONNES: "mt", MTON: "mt",
+    CBM: "cbm", M3: "cbm", "M³": "cbm",
+    CFT: "cft", FT3: "cft", "FT³": "cft",
+};
+const UNIT_LABEL = { kg: "KGS", lb: "LBS", mt: "MTS", cbm: "CBM", cft: "CFT" };
+// Each unit in its base unit (kg for weight, cbm for volume).
+const IN_BASE = {
+    kg: { kind: "weight", f: 1 },
+    lb: { kind: "weight", f: 0.45359237 },
+    mt: { kind: "weight", f: 1000 },
+    cbm: { kind: "volume", f: 1 },
+    cft: { kind: "volume", f: 0.028316846592 },
+};
+// "KGS", "lbs", "MT" … → the unit, or undefined.
+const unitOf = (text) => UNIT_OF[String(text ?? "").trim().toUpperCase()] ?? (["kg", "lb", "mt", "cbm", "cft"].includes(String(text)) ? text : undefined);
+// The value in the target unit and its label, or null when the units are not both weights or both volumes.
+function convertUnit(value, unit, to) {
+    const from = unitOf(unit);
+    if (!from)
+        return null;
+    if (from === to)
+        return { value, unit: UNIT_LABEL[to] };
+    const a = IN_BASE[from];
+    const b = IN_BASE[to];
+    return a.kind === b.kind ? { value: (value * a.f) / b.f, unit: UNIT_LABEL[to] } : null;
+}
+const zeroText = (opts) => (opts?.zero === "empty" ? "" : opts?.zero === "dash" ? "–" : null);
+
+;// ./src/template-builder/values.ts
+
+
+const CONDITION_OPS = [
+    { value: "is", label: "is", needsValue: true },
+    { value: "is_not", label: "is not", needsValue: true },
+    { value: "in", label: "is one of (a, b)", needsValue: true },
+    { value: "is_empty", label: "is empty", needsValue: false },
+    { value: "is_not_empty", label: "has a value", needsValue: false },
+    { value: "greater_than", label: "is more than", needsValue: true },
+    { value: "less_than", label: "is less than", needsValue: true },
+    { value: "is_true", label: "is Yes", needsValue: false },
+    { value: "is_false", label: "is No", needsValue: false },
+];
+const PRINT_ON = [
+    { value: "once", label: "Once, where it is placed" },
+    { value: "every", label: "Every page (repeats at the top)" },
+    { value: "first", label: "First page only" },
+    { value: "not_first", label: "Pages 2 onwards (top)" },
+    { value: "last", label: "Last page only (bottom)" },
+];
+const TOKEN = /\{(=[^{}]+|[^{}\s]+)\}/g;
+const OPTION_PREFIX = "option.";
+const TYPE_QUANTITY = ["Container type", "Quantity"];
+function buildIndex(groups, system = [], printOptions = []) {
+    const index = {};
+    const add = (v, groupLabel, listKey) => {
+        index[v.key] = { ...v, groupLabel, listKey };
+        if (v.type === "list")
+            (v.fields || []).forEach((f) => add(f, `${groupLabel} › ${v.label}`, v.key));
+    };
+    groups.forEach((g) => g.variables.forEach((v) => add(v, g.label)));
+    system.forEach((v) => add(v, "Document"));
+    optionVariables(printOptions).forEach((v) => add(v, "Print options"));
+    return index;
+}
+// Print options become variables named option.<id>, so text, rules and tables can use them.
+function optionVariables(options) {
+    return options.map((o) => {
+        const key = `${OPTION_PREFIX}${o.id}`;
+        if (o.type === "table_input" || o.type === "type_quantity")
+            return {
+                key,
+                label: o.label,
+                type: "list",
+                origin: "print_form",
+                fields: (o.type === "type_quantity" ? TYPE_QUANTITY : o.columns || []).map((c, i) => ({ key: `${key}.c${i + 1}`, label: c, type: "text", example: `${c} 1` })),
+            };
+        return {
+            key,
+            label: o.label,
+            type: o.type === "yes_no" || o.type === "landscape" ? "boolean" : "text",
+            origin: "print_form",
+            example: o.default,
+        };
+    });
+}
+function optionDefaults(options) {
+    return Object.fromEntries(options.map((o) => [
+        o.id,
+        o.default ?? (o.type === "yes_no" || o.type === "landscape" ? false : ["table_input", "type_quantity", "record_picker"].includes(o.type) ? [] : ""),
+    ]));
+}
+function exampleValues(index) {
+    const values = {};
+    Object.values(index).forEach((v) => {
+        if (v.listKey)
+            return;
+        if (v.type === "list") {
+            const item = {};
+            (v.fields || []).forEach((f) => (item[f.key] = f.example));
+            values[v.key] = [item, { ...item }];
+        }
+        else if (v.example !== undefined) {
+            values[v.key] = v.example;
+        }
+    });
+    return values;
+}
+const variableLabel = (index, key) => index[key] ? `${index[key].groupLabel} › ${index[key].label}` : key;
+const isEmpty = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+function lookup(values, key, item) {
+    if (item && key in item)
+        return item[key];
+    if (key in values)
+        return values[key];
+    if (key.endsWith(".count")) {
+        const list = values[key.slice(0, -6)];
+        return Array.isArray(list) ? list.length : 0;
+    }
+    return undefined;
+}
+const VALUE_FORMATS = (/* unused pure expression or super */ null && ([
+    { value: "auto", label: "Default for the field type" },
+    { value: "date", label: "Date · 02-Nov-2026" },
+    { value: "date_ordinal", label: "Date · 2nd Nov, 2026" },
+    { value: "date_numeric", label: "Date · 02-11-2026" },
+    { value: "date_slash", label: "Date · 02/11/2026" },
+    { value: "date_long", label: "Date · 02 November 2026" },
+    { value: "date_us", label: "Date · Nov 02, 2026" },
+    { value: "date_iso", label: "Date · 2026-11-02" },
+    { value: "datetime", label: "Date and time · 02-Nov-2026 18:00" },
+    { value: "time", label: "Time · 18:00" },
+    { value: "number", label: "Number · 1,23,456.5 (Indian)" },
+    { value: "number_intl", label: "Number · 123,456.5 (international)" },
+    { value: "number_plain", label: "Number · 123456.5 (no commas)" },
+    { value: "amount", label: "Amount · INR 1,23,456.00" },
+    { value: "amount_intl", label: "Amount · USD 123,456.00" },
+    { value: "amount_no_code", label: "Amount · 1,23,456.00 (no currency)" },
+    { value: "amount_intl_no_code", label: "Amount · 123,456.00 (no currency)" },
+    { value: "words", label: "Amount in words (Indian: lakh, crore, paise)" },
+    { value: "words_intl", label: "Amount in words (international: million, cents)" },
+    { value: "upper", label: "UPPER CASE" },
+    { value: "lower", label: "lower case" },
+    { value: "title", label: "Title Case" },
+]));
+// The company's exchange rates in the record: a list of { currency, to_base } with the company currency as the base.
+
+const ratesOf = (values) => ratesFrom(values[RATES_KEY], values[BASE_CURRENCY_KEY]);
+// For convert() in formulas: amounts converted with the record's rates.
+const converterFor = (values) => (amount, from, to) => convertAmount(amount, from, to, ratesOf(values));
+function formatValue(raw, variable, format = "auto", values = {}, item, opts = {}) {
+    // "If empty, print …" is for a missing value only; a zero set to print blank stays blank.
+    if (isEmpty(raw))
+        return opts.empty_text ?? "";
+    const text = formatOne(raw, variable, format, values, item, opts);
+    return opts.new_line_after && text ? `${text}\n` : text;
+}
+function formatOne(raw, variable, format, values, item, opts) {
+    if (isEmpty(raw))
+        return "";
+    const asText = (x) => (x && typeof x === "object" ? Object.values(x).filter((v) => !isEmpty(v)).join(" ") : String(x));
+    if (Array.isArray(raw))
+        return applyCase(joinList(raw.map(asText), opts), opts.case);
+    if (opts.as_text)
+        return applyCase(String(raw), opts.case);
+    const type = variable?.type;
+    const effective = format !== "auto"
+        ? format
+        : type === "date"
+            ? "date"
+            : type === "datetime"
+                ? "datetime"
+                : type === "amount"
+                    ? "amount"
+                    : type === "number" || type === "percentage"
+                        ? "number"
+                        : "auto";
+    let unit = variable?.unit_key ? lookup(values, variable.unit_key, item) : undefined;
+    let rawValue = raw;
+    // Weight and volume in another unit (kg / lb / mt, cbm / cft) when the value carries its unit; the target unit is
+    // fixed or read from a field or print option.
+    const unitTo = opts.unit_to ?? (opts.unit_to_key ? unitOf(lookup(values, opts.unit_to_key, item)) : undefined);
+    if (unitTo && unit !== undefined) {
+        const converted = convertUnit(Number(raw), unit, unitTo);
+        if (converted && !Number.isNaN(Number(raw))) {
+            rawValue = converted.value;
+            unit = converted.unit;
+        }
+    }
+    const withUnit = (s) => (unit ? `${s} ${unit}` : s);
+    const numeric = typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "" && !Number.isNaN(Number(raw)));
+    if (numeric && Number(raw) === 0 && opts.zero && opts.zero !== "show")
+        return zeroText(opts) ?? "";
+    const dec = opts.decimals;
+    const out = (() => {
+        switch (effective) {
+            case "number":
+            case "number_intl":
+            case "number_plain": {
+                const locale = effective === "number" ? "en-IN" : "en-US";
+                const text = formatNumber(rawValue, dec ?? 0, dec ?? 3, locale, effective !== "number_plain");
+                return withUnit(text) + (type === "percentage" ? "%" : "");
+            }
+            case "amount":
+            case "amount_intl":
+            case "amount_no_code":
+            case "amount_intl_no_code": {
+                const indian = effective === "amount" || effective === "amount_no_code";
+                const showCode = effective === "amount" || effective === "amount_intl";
+                let code = variable?.currency_key ? String(lookup(values, variable.currency_key, item) ?? "") : "";
+                let n = Number(raw);
+                let original = "";
+                const target = opts.convert ? String(opts.convert.to_key ? lookup(values, opts.convert.to_key, item) ?? "" : opts.convert.to ?? "") : "";
+                if (target && !Number.isNaN(n)) {
+                    const from = code || String(values[BASE_CURRENCY_KEY] ?? "");
+                    const converted = convertAmount(n, from, target, ratesOf(values));
+                    // With no rate the amount prints unconverted, never a wrong number.
+                    if (converted !== null && from !== target) {
+                        if (opts.convert?.show_original)
+                            original = ` (${from} ${formatNumber(roundMoney(n, dec ?? 2), dec ?? 2, dec ?? 2, indian ? "en-IN" : "en-US")})`;
+                        n = converted;
+                        code = target;
+                    }
+                }
+                const text = formatNumber(Number.isNaN(n) ? raw : roundMoney(n, dec ?? 2), dec ?? 2, dec ?? 2, indian ? "en-IN" : "en-US");
+                return `${showCode && code ? `${code} ` : ""}${text}${original}`;
+            }
+            case "words":
+                return evaluateFormula("words(x)", { values: { x: raw }, listOf: () => undefined }).value;
+            case "words_intl": {
+                const code = variable?.currency_key ? String(lookup(values, variable.currency_key, item) ?? "") : "";
+                return amountInWordsIntl(Number(raw), code);
+            }
+            case "upper":
+            case "lower":
+            case "title":
+                return applyCase(String(raw), effective);
+            default:
+                if (DATE_STYLES.includes(effective))
+                    return formatDate(raw, effective);
+                if (type === "boolean")
+                    return raw ? "Yes" : "No";
+                return String(raw);
+        }
+    })();
+    return applyCase(out, opts.case);
+}
+function formatFormulaResult(value) {
+    if (value === null || value === undefined)
+        return "";
+    if (typeof value === "number")
+        return value.toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
+    if (typeof value === "boolean")
+        return value ? "Yes" : "No";
+    return String(value);
+}
+function splitTokens(text) {
+    const parts = [];
+    let last = 0;
+    for (const m of text.matchAll(TOKEN)) {
+        if (m.index > last)
+            parts.push({ kind: "text", text: text.slice(last, m.index) });
+        parts.push(m[1].startsWith("=") ? { kind: "formula", expr: m[1].slice(1) } : { kind: "token", key: m[1] });
+        last = m.index + m[0].length;
+    }
+    if (last < text.length)
+        parts.push({ kind: "text", text: text.slice(last) });
+    return parts;
+}
+function evaluateCondition(cond, values, item) {
+    if (!cond.key)
+        return true;
+    const v = lookup(values, cond.key, item);
+    const s = isEmpty(v) ? "" : String(v);
+    const target = cond.value ?? "";
+    switch (cond.op) {
+        case "is":
+            return s.toLowerCase() === target.toLowerCase();
+        case "is_not":
+            return s.toLowerCase() !== target.toLowerCase();
+        case "in":
+            return target
+                .split(",")
+                .map((x) => x.trim().toLowerCase())
+                .includes(s.toLowerCase());
+        case "is_empty":
+            return isEmpty(v);
+        case "is_not_empty":
+            return !isEmpty(v);
+        // A missing or non-numeric value is neither more nor less than anything (an empty value is not 0).
+        case "greater_than":
+            return s.trim() !== "" && !Number.isNaN(Number(v)) && Number(v) > Number(target);
+        case "less_than":
+            return s.trim() !== "" && !Number.isNaN(Number(v)) && Number(v) < Number(target);
+        case "is_true":
+            return v === true || s === "true" || s.toLowerCase() === "yes";
+        case "is_false":
+            return !(v === true || s === "true" || s.toLowerCase() === "yes");
+        default:
+            return false;
+    }
+}
+function evaluateGroup(group, values, item) {
+    const rules = (group?.rules || []).filter((r) => r.key);
+    if (!rules.length)
+        return true;
+    return group.match === "any" ? rules.some((r) => evaluateCondition(r, values, item)) : rules.every((r) => evaluateCondition(r, values, item));
+}
+const hasConditions = (group) => !!group?.rules?.some((r) => r.key);
+function describeGroup(group, index) {
+    const word = group.match === "any" ? " or " : " and ";
+    return group.rules
+        .filter((r) => r.key)
+        .map((r) => {
+        const op = CONDITION_OPS.find((o) => o.value === r.op);
+        return `${index[r.key]?.label ?? r.key} ${op?.label ?? r.op}${op?.needsValue ? ` ${r.value ?? ""}` : ""}`;
+    })
+        .join(word);
+}
+function keysIn(value, into) {
+    if (typeof value === "string") {
+        for (const m of value.matchAll(TOKEN)) {
+            if (m[1].startsWith("=")) {
+                formulaRefs(m[1].slice(1)).forEach((k) => into.add(k));
+                if (/\bconvert\(/.test(m[1]))
+                    [RATES_KEY, BASE_CURRENCY_KEY].forEach((x) => into.add(x));
+            }
+            else
+                into.add(m[1]);
+        }
+    }
+    else if (Array.isArray(value)) {
+        value.forEach((v) => keysIn(v, into));
+    }
+    else if (value && typeof value === "object") {
+        Object.entries(value).forEach(([k, v]) => {
+            // A merge's covered cells are not printed, so their text uses no variables.
+            if (k === "covered_text")
+                return;
+            // Converting a currency reads the company's rates and base currency.
+            if (k === "convert" && v && typeof v === "object")
+                [RATES_KEY, BASE_CURRENCY_KEY].forEach((x) => into.add(x));
+            if (["key", "value_key", "text_key", "repeat_list", "image_key", "logo_key", "sub_list", "stops_list", "sort_by", "group_by", "to_key", "unit_to_key"].includes(k) && typeof v === "string" && v)
+                into.add(v);
+            else
+                keysIn(v, into);
+        });
+    }
+}
+function componentVariables(component) {
+    const keys = new Set();
+    keysIn(component.props, keys);
+    return [...keys];
+}
+function variablesUsed(content) {
+    const keys = new Set();
+    const add = (c) => componentVariables(c).forEach((k) => keys.add(k));
+    content.content.forEach(add);
+    Object.values(content.zones || {}).forEach((zone) => zone.forEach(add));
+    return [...keys].filter((k) => !k.startsWith(OPTION_PREFIX)).sort();
+}
+function isNotApplicable(v, facts = {}) {
+    if (v.status === "not_applicable")
+        return true;
+    return Object.entries(v.applies_to || {}).some(([fact, allowed]) => {
+        const wanted = facts[fact];
+        return !!wanted?.length && !!allowed.length && !wanted.some((w) => allowed.includes(w));
+    });
+}
+// Splits the catalogue into what can apply to the template's filters and what cannot (a list that cannot apply
+// takes its fields with it).
+function splitApplicable(groups, facts = {}) {
+    const hidden = [];
+    const keys = [];
+    const collect = (v) => {
+        keys.push(v.key);
+        (v.fields || []).forEach(collect);
+    };
+    const prune = (vars) => vars.flatMap((v) => {
+        if (isNotApplicable(v, facts)) {
+            collect(v);
+            return [];
+        }
+        return [v.fields ? { ...v, fields: prune(v.fields) } : v];
+    });
+    const usable = groups.map((g) => {
+        const variables = prune(g.variables);
+        const out = g.variables.filter((v) => isNotApplicable(v, facts));
+        if (out.length)
+            hidden.push({ ...g, variables: out });
+        return { ...g, variables };
+    });
+    return { usable: usable.filter((g) => g.variables.length), hidden, keys };
+}
+// A value prints with its currency or unit, and a field inside a list needs that list, so the record must
+// return those keys too even when the design never prints them on their own.
+function withDependencies(keys, index) {
+    const all = new Set(keys);
+    keys.forEach((k) => {
+        const v = index[k];
+        if (!v)
+            return;
+        if (v.currency_key)
+            all.add(v.currency_key);
+        if (v.unit_key)
+            all.add(v.unit_key);
+        if (v.listKey)
+            all.add(v.listKey);
+    });
+    return [...all].filter((k) => !k.startsWith(OPTION_PREFIX)).sort();
+}
+function optionUsage(content, optionId) {
+    const key = `${OPTION_PREFIX}${optionId}`;
+    return content.content.filter((c) => componentVariables(c).some((k) => k === key || k.startsWith(`${key}.`))).map((c) => c.props.id);
+}
+// The values a document prints with: the record's values plus each print option (option.<id>), the chosen value or
+// its default. A record picker also narrows its list to the items picked (by position in the list).
+function applyPrintOptions(base, options, chosen) {
+    const values = { ...base };
+    Object.entries(chosen).forEach(([id, v]) => (values[`${OPTION_PREFIX}${id}`] = v));
+    options.forEach((o) => {
+        const v = chosen[o.id] ?? o.default;
+        values[`${OPTION_PREFIX}${o.id}`] = v;
+        if (o.type === "record_picker" && o.source && Array.isArray(v) && v.length && Array.isArray(values[o.source])) {
+            values[o.source] = values[o.source].filter((_, i) => v.includes(i));
+        }
+    });
+    return values;
+}
+
+;// ./src/template-builder/render.tsx
+
+
+
+
+const CanvasContext = (0,external_react_namespaceObject.createContext)(null);
+const EMPTY_PARTS = { headers: [], footers: [] };
+const RenderContext = (0,external_react_namespaceObject.createContext)({
+    mode: "names",
+    values: {},
+    index: {},
+    invalid: [],
+    parts: EMPTY_PARTS,
+});
+const useRenderState = () => (0,external_react_namespaceObject.useContext)(RenderContext);
+const SIZE_EM = { S: 0.85, M: 1, L: 1.3, XL: 1.75 };
+function styleCss(style = {}) {
+    const css = {};
+    if (style.size)
+        css.fontSize = `${SIZE_EM[style.size]}em`;
+    if (style.bold)
+        css.fontWeight = 600;
+    if (style.align)
+        css.textAlign = style.align;
+    if (style.color)
+        css.color = style.color;
+    if (style.fill)
+        css.background = style.fill;
+    if (style.padding_mm)
+        css.padding = `${style.padding_mm}mm`;
+    if (style.space_after_mm !== undefined)
+        css.marginBottom = `${style.space_after_mm}mm`;
+    if (style.border === "box")
+        css.border = "0.6pt solid #333";
+    if (style.border === "top")
+        css.borderTop = "0.6pt solid #333";
+    if (style.border === "bottom")
+        css.borderBottom = "0.6pt solid #333";
+    if (style.keep_together)
+        css.breakInside = "avoid";
+    return css;
+}
+function canSee(state, key) {
+    const permission = state.index[key]?.permission;
+    if (!permission || !state.user || state.mode === "names")
+        return true;
+    return state.user.permissions.includes(permission);
+}
+function Chip({ k }) {
+    const { index, invalid } = useRenderState();
+    const cls = `cms-chip${index[k] ? "" : " cms-chip--unknown"}${invalid.includes(k) ? " cms-chip--invalid" : ""}`;
+    return ((0,jsx_runtime_namespaceObject.jsx)("span", { className: cls, title: variableLabel(index, k), children: index[k]?.label ?? k }));
+}
+function listOf(index) {
+    return (key) => index[key]?.listKey;
+}
+function FormulaChip({ expr }) {
+    const { index } = useRenderState();
+    const pretty = expr.replace(/[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_.]+/g, (k) => index[k]?.label ?? k);
+    return ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-chip cms-chip--formula", title: `= ${expr}`, children: ["= ", pretty] }));
+}
+function TokenText({ text, item, format, options, mask = "mask", values: scope, }) {
+    const state = useRenderState();
+    const { mode, index } = state;
+    const values = scope ?? state.values;
+    return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: splitTokens(text || "").map((part, i) => {
+            if (part.kind === "text")
+                return (0,jsx_runtime_namespaceObject.jsx)("span", { children: part.text }, i);
+            if (part.kind === "formula") {
+                if (mode === "names")
+                    return (0,jsx_runtime_namespaceObject.jsx)(FormulaChip, { expr: part.expr }, i);
+                if (formulaRefs(part.expr).some((k) => !canSee(state, k)))
+                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: mask === "blank" ? "" : "Ø" }, i);
+                const { value, error } = evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) });
+                if (error)
+                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: "#ERR" }, i);
+                // A total or difference of amounts prints as an amount (currency, two decimals) like the fields it adds up.
+                const refs = formulaRefs(part.expr);
+                if (typeof value === "number" && refs.length && refs.every((k) => index[k]?.type === "amount") && !/\b(count|words|days_between|upper|convert)\(/.test(part.expr))
+                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(value, index[refs[0]], format, values, item, options) }, i);
+                return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatFormulaResult(value) }, i);
+            }
+            if (mode === "names")
+                return (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: part.key }, i);
+            if (!canSee(state, part.key))
+                return (0,jsx_runtime_namespaceObject.jsx)("span", { children: mask === "blank" ? "" : "Ø" }, i);
+            const raw = item && part.key in item ? item[part.key] : values[part.key];
+            if (isEmpty(raw) && state.required?.includes(part.key))
+                return ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-missing", title: "Required: fill it on the record before printing", children: index[part.key]?.label ?? part.key }, i));
+            return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(raw, index[part.key], format, values, item, options) }, i);
+        }) }));
+}
+// Text with empty lines removed: a line whose fields are all empty does not print.
+function linesWithValues(text, values, item) {
+    return text
+        .split("\n")
+        .filter((line) => {
+        const parts = splitTokens(line);
+        const fields = parts.filter((p) => p.kind === "token");
+        if (!fields.length)
+            return true;
+        return fields.some((p) => {
+            const key = p.key;
+            const v = item && key in item ? item[key] : values[key];
+            return v !== undefined && v !== null && v !== "";
+        });
+    })
+        .join("\n");
+}
+function Block({ rules, style, editing, usedKeys = [], children, className = "", as = "div", }) {
+    const state = useRenderState();
+    const { mode, values, index, invalid, user } = state;
+    const conditional = hasConditions(rules?.show_when);
+    const ruleOk = mode === "names" || evaluateGroup(rules?.show_when, values);
+    const permissionOk = !rules?.permission || !user || mode === "names" || user.permissions.includes(rules.permission);
+    const hiddenField = rules?.if_cant_see === "hide" && usedKeys.some((k) => !canSee(state, k));
+    const visible = ruleOk && permissionOk && !hiddenField;
+    const usesInvalid = usedKeys.some((k) => invalid.includes(k));
+    const printOn = rules?.print_on && rules.print_on !== "once" ? PRINT_ON.find((p) => p.value === rules.print_on)?.label : null;
+    if (!visible && !editing) {
+        if (!ruleOk && rules?.otherwise)
+            return (0,jsx_runtime_namespaceObject.jsx)("div", { className: `cms-block ${className}`, children: rules.otherwise });
+        return null;
+    }
+    const cls = ["cms-block", className, !visible ? "cms-block--hidden" : "", usesInvalid ? "cms-block--invalid" : ""].filter(Boolean).join(" ");
+    const Tag = as;
+    return ((0,jsx_runtime_namespaceObject.jsxs)(Tag, { className: cls, style: styleCss(style), children: [editing && (conditional || printOn || rules?.permission) && ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-block__rules", children: [conditional && ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-block__rule", children: [ruleOk ? "Only when " : "Hidden: ", describeGroup(rules.show_when, index)] })), printOn && ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-block__rule cms-block__rule--page", "data-on": rules?.print_on, children: printOn })), rules?.permission && (0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-block__rule cms-block__rule--perm", children: ["Needs ", rules.permission] })] })), !ruleOk && editing && rules?.otherwise ? (0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-block__otherwise", children: ["Otherwise: ", rules.otherwise] }) : null, children] }));
+}
+
+;// ./src/template-builder/canvasTools.tsx
+
+// Canvas-only tools (no effect on print): drag column borders, and the right-click menu of a table cell.
+// They only render while editing on the canvas (CanvasContext is set); server and preview never see them.
+
+
+
+
+// Handles on the borders between columns. edges: the column borders in px from the left of the box (first = 0,
+// last = full width), read after each render; onCommit gets the new widths in px when the drag ends.
+function ColumnResizer({ box, edges, onCommit }) {
+    const canvas = (0,external_react_namespaceObject.useContext)(CanvasContext);
+    const [pos, setPos] = (0,external_react_namespaceObject.useState)(null);
+    const [drag, setDrag] = (0,external_react_namespaceObject.useState)(null);
+    const refresh = () => {
+        const next = edges();
+        setPos((old) => (JSON.stringify(next) === JSON.stringify(old) ? old : next));
+    };
+    (0,external_react_namespaceObject.useLayoutEffect)(refresh);
+    (0,external_react_namespaceObject.useEffect)(() => {
+        const el = box.current;
+        if (!el || typeof ResizeObserver === "undefined")
+            return;
+        let frame = 0;
+        // Updating state inside the observer's callback resizes in the same frame and makes the browser report a
+        // "ResizeObserver loop" error; the next frame is soon enough.
+        const observer = new ResizeObserver(() => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(refresh);
+        });
+        observer.observe(el);
+        return () => {
+            cancelAnimationFrame(frame);
+            observer.disconnect();
+        };
+    }, [box.current]);
+    const layer = (0,external_react_namespaceObject.useRef)(null);
+    // Puck's canvas stops pointerdown before it reaches the handle, and would start dragging the whole block, so the
+    // press is taken at the window's capture phase, ahead of everything else.
+    (0,external_react_namespaceObject.useEffect)(() => {
+        const win = layer.current?.ownerDocument.defaultView;
+        if (!win || !canvas)
+            return;
+        const down = (e) => {
+            const handle = e.target?.closest?.("[data-resize-index]");
+            if (!handle || e.button !== 0 || handle.parentElement !== layer.current)
+                return;
+            e.preventDefault();
+            e.stopPropagation();
+            setDrag({ index: Number(handle.dataset.resizeIndex), startX: e.clientX, delta: 0 });
+        };
+        win.addEventListener("pointerdown", down, true);
+        return () => win.removeEventListener("pointerdown", down, true);
+    }, [canvas, !!pos]);
+    const latest = (0,external_react_namespaceObject.useRef)({ drag, pos, onCommit });
+    latest.current = { drag, pos, onCommit };
+    (0,external_react_namespaceObject.useEffect)(() => {
+        if (!drag)
+            return;
+        const doc = box.current?.ownerDocument ?? document;
+        const move = (e) => setDrag((d) => (d ? { ...d, delta: e.clientX - d.startX } : d));
+        const up = (e) => {
+            const { drag: d, pos: edgesNow, onCommit: commit } = latest.current;
+            setDrag(null);
+            const delta = d ? e.clientX - d.startX : 0;
+            if (d && edgesNow && Math.abs(delta) > 1) {
+                const widths = edgesNow.slice(1).map((x, i) => x - edgesNow[i]);
+                commit(resizeWidths(widths, d.index, delta));
+            }
+        };
+        doc.addEventListener("pointermove", move);
+        doc.addEventListener("pointerup", up);
+        return () => {
+            doc.removeEventListener("pointermove", move);
+            doc.removeEventListener("pointerup", up);
+        };
+    }, [!!drag]);
+    if (!canvas || !pos || pos.length < 3)
+        return null;
+    return ((0,jsx_runtime_namespaceObject.jsx)("div", { ref: layer, className: "cms-colresize", "aria-hidden": "true", children: pos.slice(1, -1).map((x, i) => {
+            const index = i + 1;
+            const shift = drag?.index === index ? drag.delta : 0;
+            return (0,jsx_runtime_namespaceObject.jsx)(Handle, { index: index, left: x + shift - 3, active: drag?.index === index }, index);
+        }) }));
+}
+// One border handle, marked so the press can be caught before Puck sees it (see ColumnResizer).
+function Handle({ left, index, active }) {
+    return (0,jsx_runtime_namespaceObject.jsx)("span", { "data-resize-index": index, className: `cms-colresize__handle${active ? " is-dragging" : ""}`, style: { left: `${left}px` }, title: "Drag to change the column widths" });
+}
+// Borders of a row of columns (or <col> elements), in px from the left of `box`.
+function edgesOf(box, cells) {
+    if (!box || !cells.length)
+        return null;
+    const left = box.getBoundingClientRect().left;
+    const edges = [Math.round(cells[0].getBoundingClientRect().left - left), ...cells.map((c) => Math.round(c.getBoundingClientRect().right - left))];
+    return edges.every((e, i) => i === 0 || e > edges[i - 1]) ? edges : null;
+}
+// The right-click menu of a table cell: insert or delete rows and columns, span, bold, alignment.
+function CellMenu({ tableId, menu, doc, onClose }) {
+    const canvas = (0,external_react_namespaceObject.useContext)(CanvasContext);
+    const ref = (0,external_react_namespaceObject.useRef)(null);
+    (0,external_react_namespaceObject.useEffect)(() => (canvas && ref.current ? canvas.attachHandle(ref.current) : undefined), [canvas]);
+    (0,external_react_namespaceObject.useEffect)(() => {
+        const away = (e) => !ref.current?.contains(e.target) && onClose();
+        const esc = (e) => e.key === "Escape" && onClose();
+        doc.addEventListener("pointerdown", away, true);
+        doc.addEventListener("keydown", esc);
+        return () => {
+            doc.removeEventListener("pointerdown", away, true);
+            doc.removeEventListener("keydown", esc);
+        };
+    }, [doc, onClose]);
+    if (!canvas)
+        return null;
+    const run = (e) => {
+        canvas.editTable(tableId, e);
+        onClose();
+    };
+    const { r, c } = menu;
+    const items = [
+        { label: "Insert row above", edit: { kind: "addRow", at: r } },
+        { label: "Insert row below", edit: { kind: "addRow", at: r + 1 } },
+        { label: "Insert column left", edit: { kind: "addCol", at: c } },
+        { label: "Insert column right", edit: { kind: "addCol", at: c + menu.span } },
+        { label: "Delete row", edit: { kind: "removeRow", at: r }, disabled: menu.rows <= 1 },
+        { label: "Delete column", edit: { kind: "removeCol", at: c }, disabled: menu.columns <= 1 },
+        { label: "Span one more column", edit: { kind: "span", r, c, n: menu.span + 1 }, disabled: c + menu.span >= menu.columns },
+        { label: "Back to one column", edit: { kind: "span", r, c, n: 1 }, disabled: menu.span <= 1 },
+        { label: "Bold", edit: { kind: "bold", r, c } },
+        { label: "Align left / centre / right", edit: { kind: "align", r, c } },
+    ];
+    return (0,external_react_dom_namespaceObject.createPortal)((0,jsx_runtime_namespaceObject.jsx)("div", { ref: ref, className: "cms-cellmenu", role: "menu", style: { left: menu.x, top: menu.y }, onContextMenu: (e) => e.preventDefault(), children: items.map((it) => ((0,jsx_runtime_namespaceObject.jsx)("button", { type: "button", role: "menuitem", disabled: it.disabled, onClick: () => run(it.edit), children: it.label }, it.label))) }), doc.body);
+}
+// A right-click menu of plain actions (a row of columns uses it), styled as the table cell menu.
+function ActionMenu({ at, doc, items, onClose }) {
+    const canvas = (0,external_react_namespaceObject.useContext)(CanvasContext);
+    const ref = (0,external_react_namespaceObject.useRef)(null);
+    // Opens left of / above the pointer when it would run past the edge of the page view.
+    const [pos, setPos] = (0,external_react_namespaceObject.useState)(at);
+    (0,external_react_namespaceObject.useLayoutEffect)(() => {
+        const el = ref.current;
+        const view = doc.defaultView;
+        if (!el || !view)
+            return;
+        const { width, height } = el.getBoundingClientRect();
+        setPos({ x: at.x + width > view.innerWidth ? Math.max(0, at.x - width) : at.x, y: at.y + height > view.innerHeight ? Math.max(0, at.y - height) : at.y });
+    }, [at.x, at.y, doc]);
+    (0,external_react_namespaceObject.useEffect)(() => (canvas && ref.current ? canvas.attachHandle(ref.current) : undefined), [canvas]);
+    (0,external_react_namespaceObject.useEffect)(() => {
+        const away = (e) => !ref.current?.contains(e.target) && onClose();
+        const esc = (e) => e.key === "Escape" && onClose();
+        doc.addEventListener("pointerdown", away, true);
+        doc.addEventListener("keydown", esc);
+        return () => {
+            doc.removeEventListener("pointerdown", away, true);
+            doc.removeEventListener("keydown", esc);
+        };
+    }, [doc, onClose]);
+    if (!canvas)
+        return null;
+    return (0,external_react_dom_namespaceObject.createPortal)((0,jsx_runtime_namespaceObject.jsx)("div", { ref: ref, className: "cms-cellmenu", role: "menu", style: { left: pos.x, top: pos.y }, onContextMenu: (e) => e.preventDefault(), children: items.map((it) => ((0,jsx_runtime_namespaceObject.jsx)("button", { type: "button", role: "menuitem", disabled: it.disabled, onClick: () => {
+                onClose();
+                it.run();
+            }, children: it.label }, it.label))) }), doc.body);
+}
+// Row numbers and column letters around a table on the canvas, as in the panel's cell grid (so "row 3, column B"
+// means the same in both). Read from the rendered cells after each render; nothing here prints.
+// cells: which cells to read (a row of columns reads only its own, not those of a table inside a column); rows: false
+// leaves out the row numbers (a row of columns has one row).
+function GridLabels({ box, table, cells = "[data-cell]", rows = true }) {
+    const [labels, setLabels] = (0,external_react_namespaceObject.useState)([]);
+    (0,external_react_namespaceObject.useLayoutEffect)(() => {
+        const el = box.current;
+        const t = table.current;
+        if (!el || !t)
+            return;
+        const origin = el.getBoundingClientRect();
+        const out = [];
+        // Letters sit on the top border, so they cover as little as possible of a title just above the table.
+        const top = t.getBoundingClientRect().top - origin.top;
+        const seenCols = new Set();
+        const seenRows = new Set();
+        t.querySelectorAll(cells).forEach((cell) => {
+            const [r, c] = (cell.dataset.cell || "").split(":").map(Number);
+            const rect = cell.getBoundingClientRect();
+            if (rows && !seenRows.has(r)) {
+                seenRows.add(r);
+                out.push({ text: String(r + 1), x: rect.left - origin.left - 9, y: rect.top - origin.top + Math.min(rect.height / 2, 9) });
+            }
+            // A spanning cell would put its letter between two columns; only single cells name a column.
+            if (!seenCols.has(c) && cell.colSpan === 1) {
+                seenCols.add(c);
+                out.push({ text: String.fromCharCode(65 + c), x: rect.left - origin.left + rect.width / 2, y: top });
+            }
+        });
+        setLabels((old) => (JSON.stringify(old) === JSON.stringify(out) ? old : out));
+    });
+    if (!labels.length)
+        return null;
+    return ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-gridlabels", "aria-hidden": "true", children: labels.map((l) => ((0,jsx_runtime_namespaceObject.jsx)("span", { style: { left: l.x, top: l.y }, children: l.text }, `${l.text}-${Math.round(l.x)}-${Math.round(l.y)}`))) }));
+}
+
+;// ./src/template-builder/cellFocus.ts
+// What is being edited on the canvas, shared by the canvas, the block bar and the panel, so all of them show and act on
+// the same thing. Tiny stores: no React or DOM needed.
+function store(same, initial) {
+    let current = initial;
+    const listeners = new Set();
+    return {
+        get: () => current,
+        set(next) {
+            if (same(current, next))
+                return;
+            current = next;
+            listeners.forEach((l) => l());
+        },
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => {
+                listeners.delete(listener);
+            };
+        },
+    };
+}
+const cellFocus = store((a, b) => a?.tableId === b?.tableId && a?.r === b?.r && a?.c === b?.c, null);
+const columnFocus = store((a, b) => a?.id === b?.id && a?.c === b?.c, null);
+const textEditing = store((a, b) => a?.id === b?.id && a?.start === b?.start && a?.row === b?.row && a?.open === b?.open, null);
+
+;// ./src/template-builder/canvasPages.ts
+// Page view for the editing canvas: the canvas is one long editable column (Puck has a single drop zone), so instead of
+// splitting it, this lays it out as A4 (or A3, Letter, Legal) sheets. It measures the canvas's own blocks, decides where
+// each page ends with the same rules as the preview (header and footer space on every page, Page break, long tables
+// split between rows, "keep on one page"), then pushes the first block or table row of each page down to the top of
+// its sheet. Sheets and the gaps between them are drawn by the page element's background.
+//
+// The canvas also shows editing labels ("Only when …", "↻ For each …", markers for stamps), so it can run a little
+// longer than the printout; the Preview, which measures without them, has the exact pages.
+//
+// Everything runs in the browser after the canvas has rendered; importing this module touches no DOM.
+const SHEET_GAP_MM = 8;
+const PX_PER_MM = 96 / 25.4;
+const STYLE_ID = "cms-canvas-pages";
+const cssId = (id) => id.replace(/["\\]/g, "\\$&");
+function styleFor(doc) {
+    let el = doc.getElementById(STYLE_ID);
+    if (!el) {
+        el = doc.createElement("style");
+        el.id = STYLE_ID;
+        doc.head.appendChild(el);
+    }
+    return el;
+}
+// The blocks of the page in order: Puck's wrappers in the root drop zone (not the ones inside bands or columns).
+function rootBlocks(body) {
+    const all = Array.from(body.querySelectorAll("[data-puck-component]"));
+    return all.filter((el) => !el.parentElement?.closest("[data-puck-component]"));
+}
+// Lays the canvas out as sheets and writes the spacing as CSS in the canvas document. Returns the number of sheets and
+// the space kept for the header and footer on each sheet (drawn as labelled boxes by the page).
+function layoutCanvasPages(input) {
+    const { page, body, sheetHeightMm, marginMm, types, keepTogether } = input;
+    const doc = page.ownerDocument;
+    const style = styleFor(doc);
+    const previous = style.textContent || "";
+    // Measure the natural layout first.
+    style.textContent = "";
+    const sheet = sheetHeightMm * PX_PER_MM;
+    const gap = SHEET_GAP_MM * PX_PER_MM;
+    const margin = marginMm * PX_PER_MM;
+    const usable = sheet - margin * 2;
+    const minLeft = (input.minLeftMm || 0) * PX_PER_MM;
+    const blocks = rootBlocks(body);
+    const pageTop = page.getBoundingClientRect().top;
+    const top = (el) => el.getBoundingClientRect().top - pageTop;
+    const bodyBottom = body.getBoundingClientRect().bottom - pageTop;
+    const isBand = (el) => ["Header", "Footer"].includes(types[el.dataset.puckComponent || ""]);
+    // Each block's height includes the gap after it (up to the next block).
+    const heights = blocks.map((el, i) => (i + 1 < blocks.length ? top(blocks[i + 1]) : bodyBottom) - top(el));
+    const headerH = blocks.reduce((s, el, i) => s + (types[el.dataset.puckComponent || ""] === "Header" ? heights[i] : 0), 0);
+    const footerH = blocks.reduce((s, el, i) => s + (types[el.dataset.puckComponent || ""] === "Footer" ? heights[i] : 0), 0);
+    const boundaries = [];
+    let pageNo = 0;
+    // Page 1's header is part of the flow; later pages keep its space free at the top (the header prints there).
+    const capacity = () => usable - footerH - (pageNo ? headerH : 0);
+    let left = capacity();
+    const fresh = () => left >= capacity() - 1;
+    const newPage = (selector, kind) => {
+        pageNo += 1;
+        boundaries.push({ page: pageNo, selector, kind });
+        left = capacity();
+    };
+    let breakPending = false;
+    blocks.forEach((el, i) => {
+        if (isBand(el))
+            return;
+        const id = el.dataset.puckComponent || "";
+        const type = types[id];
+        if (type === "PageBreak") {
+            // Everything after the break starts on the next sheet.
+            breakPending = true;
+            return;
+        }
+        const h = heights[i];
+        const sel = `[data-puck-component="${cssId(id)}"]`;
+        if (breakPending) {
+            breakPending = false;
+            if (!fresh())
+                newPage(sel, "block");
+        }
+        if (!fresh() && minLeft && left < minLeft)
+            newPage(sel, "block");
+        if (h <= left) {
+            left -= h;
+            return;
+        }
+        const rows = type === "Table" && !keepTogether.has(id) ? Array.from(el.querySelectorAll("tbody > tr[data-row]")) : [];
+        if (!rows.length) {
+            // A block that does not fit moves whole to the next sheet (unless it already starts one).
+            if (!fresh())
+                newPage(sel, "block");
+            left -= h;
+            return;
+        }
+        // A long table splits between rows: the rows that fit stay, the next row starts the next sheet.
+        const end = top(el) + h;
+        const rowH = rows.map((row, r) => (r + 1 < rows.length ? top(rows[r + 1]) : end) - top(row));
+        const before = top(rows[0]) - top(el);
+        if (before + rowH[0] > left && !fresh())
+            newPage(sel, "block");
+        left -= before;
+        // As in the preview, a group heading (or a row kept with the next) never ends a sheet: it moves down too.
+        const keep = (row) => row.classList.contains("cms-table__group") || row.dataset.keep === "1";
+        rows.forEach((_, r) => {
+            if (rowH[r] > left && r > 0) {
+                let b = r;
+                while (b - 1 > 0 && keep(rows[b - 1]))
+                    b--;
+                newPage(`${sel} tr[data-row="${rows[b].dataset.row}"]`, "row");
+                for (let k = b; k < r; k++)
+                    left -= rowH[k];
+            }
+            left -= rowH[r];
+        });
+    });
+    // Push each page's first block or row to the top of its sheet, one at a time (each push moves what follows).
+    let css = "";
+    const reserve = (n) => (n > 0 ? headerH : 0);
+    for (const b of boundaries) {
+        style.textContent = css;
+        const el = doc.querySelector(b.selector);
+        if (!el)
+            continue;
+        const want = b.page * (sheet + gap) + margin + reserve(b.page);
+        const space = Math.max(0, Math.round(want - top(el)));
+        css +=
+            b.kind === "block"
+                ? `${b.selector}{margin-top:${space}px !important}\n`
+                : `${b.selector}>td,${b.selector}>th{border-top:${space}px solid transparent !important}\n`;
+    }
+    const sheets = pageNo + 1;
+    css += `.cms-page--sheets{min-height:${sheets * sheet + (sheets - 1) * gap}px !important}\n`;
+    // Leave the CSS as it was when nothing moved, so watching the size cannot loop.
+    style.textContent = css === previous ? previous : css;
+    return { sheets, headerMm: headerH / PX_PER_MM, footerMm: footerH / PX_PER_MM };
+}
+function clearCanvasPages(doc) {
+    const el = doc.getElementById(STYLE_ID);
+    if (el)
+        el.textContent = "";
+}
+
+;// ./src/template-builder/paper.ts
+const PAPER_MM = { A4: [210, 297], A3: [297, 420], Letter: [216, 279], Legal: [216, 356] };
+function pageSize(root) {
+    const [w, h] = PAPER_MM[root.paper ?? "A4"] ?? PAPER_MM.A4;
+    return root.orientation === "landscape" ? { width: h, height: w } : { width: w, height: h };
+}
+
+;// ./src/template-builder/rich.ts
+// Formatting inside a Text block, kept as a small markup in the block's text so fields, "hide empty lines" and old
+// templates keep working: **bold**, *italic*, __underline__, and at the start of a line "[center] ", "[right] ",
+// "[justify] ", then "- " (bullet) or "1. " (numbered). A backslash keeps the next marker as typed. {fields} and
+// {=formulas} are never split. Only blocks with `rich: true` read the markup; HTML is never parsed.
+const MARKERS = [
+    ["**", "b"],
+    ["__", "u"],
+    ["*", "i"],
+];
+const ESCAPABLE = "*_\\[-•0123456789";
+function markerAt(line, i) {
+    for (const [m, mark] of MARKERS)
+        if (line.startsWith(m, i))
+            return [m, mark];
+    return null;
+}
+// Where marker m next appears in the line from `from`, skipping fields and escapes; -1 when it doesn't.
+function findMarker(line, m, from) {
+    for (let j = from; j < line.length;) {
+        if (line[j] === "\\") {
+            j += 2;
+            continue;
+        }
+        if (line[j] === "{") {
+            const end = line.indexOf("}", j);
+            if (end > 0) {
+                j = end + 1;
+                continue;
+            }
+        }
+        const at = markerAt(line, j);
+        if (at) {
+            if (at[0] === m)
+                return j;
+            j += at[0].length;
+            continue;
+        }
+        j++;
+    }
+    return -1;
+}
+function parseInline(line) {
+    const out = [];
+    const open = new Set();
+    let buf = "";
+    const push = () => {
+        if (buf)
+            out.push({ text: buf, marks: [...open] });
+        buf = "";
+    };
+    for (let i = 0; i < line.length;) {
+        const ch = line[i];
+        if (ch === "\\" && i + 1 < line.length && ESCAPABLE.includes(line[i + 1])) {
+            buf += line[i + 1];
+            i += 2;
+            continue;
+        }
+        if (ch === "{") {
+            const end = line.indexOf("}", i);
+            if (end > 0) {
+                buf += line.slice(i, end + 1);
+                i = end + 1;
+                continue;
+            }
+        }
+        const at = markerAt(line, i);
+        if (at) {
+            const [m, mark] = at;
+            if (open.has(mark)) {
+                push();
+                open.delete(mark);
+                i += m.length;
+                continue;
+            }
+            // A marker opens only when a matching one closes it later in the line, so "5 * 3" stays as typed.
+            if (findMarker(line, m, i + m.length) >= 0) {
+                push();
+                open.add(mark);
+                i += m.length;
+                continue;
+            }
+        }
+        buf += ch;
+        i++;
+    }
+    push();
+    return out;
+}
+const ALIGN_RE = /^\[(center|right|justify|left)\] /;
+const BULLET_RE = /^(- |• )/;
+const NUMBER_RE = /^(\d+)\. /;
+function lineParts(line) {
+    let rest = line;
+    let align;
+    const a = rest.match(ALIGN_RE);
+    if (a) {
+        align = a[1];
+        rest = rest.slice(a[0].length);
+    }
+    const b = rest.match(BULLET_RE);
+    if (b)
+        return { align, list: "ul", body: rest.slice(b[0].length) };
+    const n = rest.match(NUMBER_RE);
+    if (n)
+        return { align, list: "ol", number: Number(n[1]), body: rest.slice(n[0].length) };
+    return { align, body: rest };
+}
+function parseRich(text) {
+    const blocks = [];
+    (text || "").split("\n").forEach((line) => {
+        const { align, list, number, body } = lineParts(line);
+        const rich = { ...(align && align !== "left" ? { align } : {}), inlines: parseInline(body) };
+        if (!list)
+            return blocks.push({ kind: "p", ...rich });
+        const last = blocks[blocks.length - 1];
+        if (last && last.kind === list)
+            last.items.push(rich);
+        else
+            blocks.push(list === "ol" ? { kind: "ol", start: number ?? 1, items: [rich] } : { kind: "ul", items: [rich] });
+    });
+    return blocks;
+}
+const MARK_TEXT = (/* unused pure expression or super */ null && ({ b: "**", i: "*", u: "__" }));
+// Wraps the selection in the marker, or unwraps it when it is already wrapped; an empty selection gets **|**.
+function toggleMark(text, start, end, mark) {
+    const m = MARK_TEXT[mark];
+    if (text.slice(start - m.length, start) === m && text.slice(end, end + m.length) === m && start !== end)
+        return { text: text.slice(0, start - m.length) + text.slice(start, end) + text.slice(end + m.length), start: start - m.length, end: end - m.length };
+    const sel = text.slice(start, end);
+    if (sel.startsWith(m) && sel.endsWith(m) && sel.length >= 2 * m.length)
+        return { text: text.slice(0, start) + sel.slice(m.length, sel.length - m.length) + text.slice(end), start, end: end - 2 * m.length };
+    return { text: text.slice(0, start) + m + sel + m + text.slice(end), start: start + m.length, end: end + m.length };
+}
+// The lines the selection touches.
+function touched(text, start, end) {
+    const from = text.lastIndexOf("\n", start - 1) + 1;
+    const nl = text.indexOf("\n", Math.max(end - (end > start && text[end - 1] === "\n" ? 1 : 0), start));
+    const to = nl < 0 ? text.length : nl;
+    return { from, to, lines: text.slice(from, to).split("\n") };
+}
+function rebuild(text, from, to, lines) {
+    const body = lines.join("\n");
+    return { text: text.slice(0, from) + body + text.slice(to), start: from, end: from + body.length };
+}
+// Bullets or numbers on the touched lines; pressing it again on a list that already has them removes them.
+function setList(text, start, end, kind) {
+    const { from, to, lines } = touched(text, start, end);
+    const parts = lines.map(lineParts);
+    const already = parts.every((p) => p.list === (kind === "bullet" ? "ul" : "ol"));
+    let n = 0;
+    const next = parts.map((p) => {
+        const align = p.align && p.align !== "left" ? `[${p.align}] ` : "";
+        if (already)
+            return align + p.body;
+        n += 1;
+        return align + (kind === "bullet" ? "- " : `${n}. `) + p.body;
+    });
+    return rebuild(text, from, to, next);
+}
+function setAlign(text, start, end, align) {
+    const { from, to, lines } = touched(text, start, end);
+    const next = lines.map((line) => {
+        const rest = line.replace(ALIGN_RE, "");
+        return align === "left" ? rest : `[${align}] ${rest}`;
+    });
+    return rebuild(text, from, to, next);
+}
+// The formatting of the line the caret is on, for the toolbar's pressed buttons.
+function lineFormat(text, caret) {
+    const from = text.lastIndexOf("\n", caret - 1) + 1;
+    const to = text.indexOf("\n", caret);
+    const p = lineParts(text.slice(from, to < 0 ? text.length : to));
+    return { list: p.list === "ul" ? "bullet" : p.list === "ol" ? "number" : undefined, align: p.align ?? "left" };
+}
+// The text without the markup (lists become "• " / "1. "), for turning formatting off.
+function richToPlain(text) {
+    return parseRich(text)
+        .flatMap((b) => b.kind === "p"
+        ? [b.inlines.map((x) => x.text).join("")]
+        : b.items.map((it, i) => `${b.kind === "ul" ? "• " : `${(b.start ?? 1) + i}. `}${it.inlines.map((x) => x.text).join("")}`))
+        .join("\n");
+}
+// Plain text made safe to read as markup (markers already in it stay as typed).
+function plainToRich(text) {
+    return (text || "")
+        .split("\n")
+        .map((line) => line.replace(/([*_\\])/g, "\\$1").replace(/^(\[|- |• |\d+\. )/, "\\$1"))
+        .join("\n");
+}
+
+// EXTERNAL MODULE: ./node_modules/qrcode-generator/qrcode.js
+var qrcode = __webpack_require__(873);
+var qrcode_default = /*#__PURE__*/__webpack_require__.n(qrcode);
+;// ./src/template-builder/barcode.tsx
+
+
+// Code 128 (set B) bar widths for values 0–106; 106 is the stop pattern.
+const CODE128 = ("212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 " +
+    "123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 " +
+    "232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 " +
+    "313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 " +
+    "111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 " +
+    "111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 " +
+    "114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112").split(" ");
+function Barcode({ text, height = 40 }) {
+    const chars = [...(text || " ")].map((ch) => Math.min(95, Math.max(0, ch.charCodeAt(0) - 32)));
+    const checksum = chars.reduce((sum, v, i) => sum + v * (i + 1), 104) % 103;
+    const codes = [104, ...chars, checksum, 106];
+    const bars = [];
+    let x = 10;
+    codes.forEach((code) => [...CODE128[code]].forEach((w, i) => {
+        if (i % 2 === 0)
+            bars.push({ x, w: Number(w) });
+        x += Number(w);
+    }));
+    const width = x + 10;
+    return ((0,jsx_runtime_namespaceObject.jsxs)("svg", { viewBox: `0 0 ${width} ${height}`, width: "100%", height: "100%", preserveAspectRatio: "none", role: "img", "aria-label": `Barcode ${text}`, children: [(0,jsx_runtime_namespaceObject.jsx)("rect", { width: width, height: height, fill: "#fff" }), bars.map((b, i) => ((0,jsx_runtime_namespaceObject.jsx)("rect", { x: b.x, y: 0, width: b.w, height: height, fill: "#000" }, i)))] }));
+}
+function QrCode({ text }) {
+    const qr = qrcode_default()(0, "M");
+    qr.addData(text || " ");
+    qr.make();
+    const n = qr.getModuleCount();
+    const cells = [];
+    for (let r = 0; r < n; r++)
+        for (let c = 0; c < n; c++)
+            if (qr.isDark(r, c))
+                cells.push(`M${c + 2} ${r + 2}h1v1h-1z`);
+    return ((0,jsx_runtime_namespaceObject.jsxs)("svg", { viewBox: `0 0 ${n + 4} ${n + 4}`, width: "100%", height: "100%", shapeRendering: "crispEdges", role: "img", "aria-label": `QR code ${text}`, children: [(0,jsx_runtime_namespaceObject.jsx)("rect", { width: n + 4, height: n + 4, fill: "#fff" }), (0,jsx_runtime_namespaceObject.jsx)("path", { d: cells.join(""), fill: "#000" })] }));
+}
+
+;// ./src/template-builder/blocks.tsx
+
+
+
+
+
+
+function resolveText(text, state, item) {
+    const { mode, values, index } = state;
+    return splitTokens(text || "")
+        .map((part) => {
+        if (part.kind === "text")
+            return part.text;
+        if (part.kind === "formula") {
+            if (mode === "names")
+                return `[= ${part.expr}]`;
+            return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) }).value);
+        }
+        if (mode === "names")
+            return `[${index[part.key]?.label ?? part.key}]`;
+        if (!canSee(state, part.key))
+            return "Ø";
+        return formatValue(item && part.key in item ? item[part.key] : values[part.key], index[part.key], "auto", values, item);
+    })
+        .join("");
+}
+function Marked({ marks, children }) {
+    let out = children;
+    if (marks.includes("u"))
+        out = (0,jsx_runtime_namespaceObject.jsx)("u", { children: out });
+    if (marks.includes("i"))
+        out = (0,jsx_runtime_namespaceObject.jsx)("em", { children: out });
+    if (marks.includes("b"))
+        out = (0,jsx_runtime_namespaceObject.jsx)("strong", { children: out });
+    return (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: out });
+}
+function RichText({ text, mask }) {
+    const line = (l) => l.inlines.map((x, i) => ((0,jsx_runtime_namespaceObject.jsx)(Marked, { marks: x.marks, children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: x.text, mask: mask }) }, i)));
+    return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: parseRich(text).map((b, i) => b.kind === "p" ? ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-rich__p", style: b.align ? { textAlign: b.align } : undefined, children: b.inlines.length ? line(b) : (0,jsx_runtime_namespaceObject.jsx)("br", {}) }, i)) : b.kind === "ul" ? ((0,jsx_runtime_namespaceObject.jsx)("ul", { className: "cms-rich__list", children: b.items.map((it, j) => ((0,jsx_runtime_namespaceObject.jsx)("li", { style: it.align ? { textAlign: it.align } : undefined, children: line(it) }, j))) }, i)) : ((0,jsx_runtime_namespaceObject.jsx)("ol", { className: "cms-rich__list", start: b.start, children: b.items.map((it, j) => ((0,jsx_runtime_namespaceObject.jsx)("li", { style: it.align ? { textAlign: it.align } : undefined, children: line(it) }, j))) }, i))) }));
+}
+function TextBlock(p) {
+    const { mode, values } = useRenderState();
+    const text = mode === "values" && p.hide_empty_lines ? linesWithValues(p.text, values) : p.text;
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsx)("div", { className: `cms-text${p.rich ? " cms-text--rich" : ""}`, children: p.rich ? (0,jsx_runtime_namespaceObject.jsx)(RichText, { text: text, mask: p.rules?.if_cant_see }) : (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: text, mask: p.rules?.if_cant_see }) }) }));
+}
+const JOIN = { comma: ", ", space: " ", newline: "\n", slash: " / " };
+function FieldBlock(p) {
+    const state = useRenderState();
+    const { mode, values, index } = state;
+    const filled = (p.values || []).filter((v) => v.key);
+    const label = (mode === "values" && (p.label_rules || []).find((r) => r.when.key && evaluateCondition(r.when, values))?.label) || p.label;
+    let content;
+    if (!filled.length)
+        content = (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: "Pick a field" });
+    else if (mode === "names")
+        content = ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: filled.map((v, i) => ((0,jsx_runtime_namespaceObject.jsxs)("span", { children: [i > 0 && JOIN[p.join], v.prefix, (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: v.key }), v.suffix] }, i))) }));
+    else {
+        const missing = filled.filter((v) => state.required?.includes(v.key) && isEmpty(values[v.key]));
+        const parts = filled
+            .map((v) => {
+            if (!canSee(state, v.key))
+                return p.rules?.if_cant_see === "blank" ? "" : "Ø";
+            const text = formatValue(values[v.key], index[v.key], p.format, values, undefined, p.format_options);
+            return text ? `${v.prefix ?? ""}${text}${v.suffix ?? ""}` : "";
+        })
+            .filter(Boolean);
+        const text = parts.join(JOIN[p.join]);
+        if (missing.length)
+            content = ((0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, { children: [text && `${text}${JOIN[p.join]}`, missing.map((v, i) => ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-missing", title: "Required: fill it on the record before printing", children: [i > 0 && JOIN[p.join], index[v.key]?.label ?? v.key] }, v.key)))] }));
+        else {
+            if (!text && p.if_empty === "hide" && !p.editing)
+                return null;
+            content = text || (p.if_empty === "dash" ? "–" : "");
+        }
+    }
+    const showLabel = p.label_position !== "none" && (label || p.box_no);
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: `cms-field cms-field--${p.label_position}`, children: [showLabel && ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-field__label", children: [p.box_no && (0,jsx_runtime_namespaceObject.jsx)("b", { className: "cms-field__no", children: p.box_no }), label] })), (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-field__value", children: content })] }) }));
+}
+function ImageBlock(p) {
+    const { mode, values, assets } = useRenderState();
+    const src = p.source === "field" ? (mode === "values" ? String(values[p.image_key] ?? "") : "") : p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : p.url;
+    const box = {
+        width: `${p.width_mm}mm`,
+        maxWidth: "100%",
+        ...(p.height_mm ? { height: `${p.height_mm}mm`, objectFit: p.fit ?? "contain" } : {}),
+        ...(p.border ? { border: "var(--cms-box-border, 0.6pt) solid #333", padding: "0.5mm" } : {}),
+    };
+    if (!src && mode === "values" && !p.editing) {
+        if (p.if_missing !== "text" || !p.missing_text)
+            return (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, {});
+        return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-image__missing", children: p.missing_text }) }));
+    }
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: src ? ((0,jsx_runtime_namespaceObject.jsx)("img", { src: src, alt: "", style: box })) : ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-image__placeholder", style: { width: `${p.width_mm}mm`, ...(p.height_mm ? { height: `${p.height_mm}mm` } : {}) }, children: p.source === "field" && p.image_key ? (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: p.image_key }) : p.source === "upload" && p.asset_id ? "Image not found" : "Logo / image" })) }));
+}
+function SignatureBlock(p) {
+    const { mode, values } = useRenderState();
+    const img = p.image_key && mode === "values" ? String(values[p.image_key] ?? "") : "";
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: { align: "right", ...p.style }, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-signature", children: [p.above && ((0,jsx_runtime_namespaceObject.jsx)("div", { children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.above }) })), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-signature__space", style: { height: `${p.space_mm}mm` }, children: img && (0,jsx_runtime_namespaceObject.jsx)("img", { src: img, alt: "" }) }), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-signature__line" }), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-signature__label", children: p.label }), p.below && ((0,jsx_runtime_namespaceObject.jsx)("div", { children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.below }) }))] }) }));
+}
+function DividerBlock(p) {
+    const length = Math.min(100, Math.max(5, p.length_pct ?? 100));
+    const align = p.style?.align ?? "left";
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsx)("hr", { className: "cms-divider", style: {
+                borderTop: `${p.line === "double" ? Math.max(3, p.thickness_pt * 3) : p.thickness_pt}pt ${p.line} currentColor`,
+                width: `${length}%`,
+                marginTop: p.space_above_mm ? `${p.space_above_mm}mm` : undefined,
+                marginLeft: align === "left" ? 0 : "auto",
+                marginRight: align === "right" ? 0 : "auto",
+            } }) }));
+}
+function CheckboxBlock(p) {
+    const { mode, values } = useRenderState();
+    const ticked = mode === "values" && (p.ticked_when?.rules || []).some((r) => r.key) && evaluateGroup(p.ticked_when, values);
+    const box = (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-check__box", children: ticked ? "✓" : "" });
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-check", children: p.layout === "label_first" ? ((0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, { children: [(0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.label }), " ", box] })) : ((0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, { children: [box, " ", (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.label })] })) }) }));
+}
+function TermsBlock(p) {
+    const { mode, values } = useRenderState();
+    let items;
+    if (p.source === "text")
+        items = (p.text || "").split("\n").filter((l) => l.trim());
+    else if (p.source === "clauses" || mode === "names")
+        items = [];
+    else
+        items = String(values[p.text_key] ?? "").split("\n").filter((l) => l.trim());
+    const line = (t) => (p.source === "text" ? (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: t }) : t);
+    return ((0,jsx_runtime_namespaceObject.jsxs)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: [p.heading && (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-terms__heading", children: p.heading }), p.source === "field" && mode === "names" ? ((0,jsx_runtime_namespaceObject.jsx)(Chip, { k: p.text_key })) : items.length ? (p.numbered ? ((0,jsx_runtime_namespaceObject.jsx)("ol", { className: "cms-terms", style: p.columns === 2 ? { columnCount: 2, columnGap: "6mm" } : undefined, children: items.map((t, i) => ((0,jsx_runtime_namespaceObject.jsx)("li", { children: line(t) }, i))) })) : ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-terms", style: p.columns === 2 ? { columnCount: 2, columnGap: "6mm" } : undefined, children: items.map((t, i) => ((0,jsx_runtime_namespaceObject.jsx)("p", { children: line(t) }, i))) }))) : (p.editing && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: p.source === "clauses" ? "The clause library was removed: choose Typed here and type the terms" : "Type the terms, one per line" }))] }));
+}
+function PageNoBlock(p) {
+    const { page } = useRenderState();
+    const today = formatValue(new Date().toISOString(), { key: "", label: "", type: "date", groupLabel: "" }, p.date_format === "auto" ? "date" : p.date_format);
+    const offset = (p.start_at ?? 1) - 1;
+    const text = (p.text || "")
+        .replace(/\{page\}/g, String((page?.number ?? 1) + offset))
+        .replace(/\{pages\}/g, String((page?.total ?? 1) + offset))
+        .replace(/\{today\}/g, today);
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: text }) }));
+}
+function QrBlock(p) {
+    const state = useRenderState();
+    const text = resolveText(p.content, state);
+    const box = p.kind === "qr" ? { width: `${p.size_mm}mm`, height: `${p.size_mm}mm` } : { width: `${p.size_mm * 2.5}mm`, height: `${p.size_mm * 0.6}mm` };
+    return ((0,jsx_runtime_namespaceObject.jsxs)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: [(0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-qr", style: box, children: p.kind === "qr" ? (0,jsx_runtime_namespaceObject.jsx)(QrCode, { text: text }) : (0,jsx_runtime_namespaceObject.jsx)(Barcode, { text: text }) }), p.caption && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-qr__caption", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.caption }) }))] }));
+}
+function RouteBlock(p) {
+    const { mode, values, index } = useRenderState();
+    const items = mode === "values" ? (values[p.stops_list] || []) : [undefined, undefined, undefined];
+    const rows = [];
+    items.forEach((it, i) => {
+        if (i % Math.max(1, p.wrap_after) === 0)
+            rows.push([]);
+        rows[rows.length - 1].push(it);
+    });
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: !p.stops_list ? ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: "Pick the list of stops" })) : (rows.map((row, r) => ((0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-route", children: [row.map((item, i) => ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-route__item", children: [(r > 0 || i > 0) && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-route__arrow", children: "\u2192" }), (0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-route__stop", children: [(0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-route__name", children: mode === "names" && i === 0 && r === 0 ? (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.stop_text }) : (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.stop_text, item: item }) }), p.date_text && ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-route__date", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.date_text, item: item }) }))] })] }, i))), mode === "names" && r === 0 && (0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-route__hint", children: ["\u2026 one stop for each ", index[p.stops_list]?.label ?? p.stops_list] })] }, r)))) }));
+}
+function StampVisual(p) {
+    const { assets } = useRenderState();
+    const img = p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : p.source === "image" ? p.url : "";
+    const style = {
+        right: `${p.right_mm}mm`,
+        bottom: `${p.bottom_mm}mm`,
+        width: `${p.size_mm}mm`,
+        height: `${p.size_mm}mm`,
+        transform: `rotate(${p.rotate}deg)`,
+        color: p.color,
+        borderColor: p.color,
+        ...(p.opacity_pct !== undefined && p.opacity_pct < 100 ? { opacity: Math.max(5, p.opacity_pct) / 100 } : {}),
+    };
+    return ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-stamp", style: style, children: img ? ((0,jsx_runtime_namespaceObject.jsx)("img", { src: img, alt: "" })) : ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-stamp__text", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.text }) })) }));
+}
+function WatermarkVisual(p) {
+    return ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-watermark", style: { opacity: p.opacity / 100, fontSize: `${p.size_pt}pt`, transform: `translate(-50%, -50%) rotate(${p.rotate}deg)` }, children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.text }) }));
+}
+// Pinned items are drawn by the page; in the flow they leave only a marker while editing.
+function PinnedMarker({ label, rules, editing, usedKeys }) {
+    if (!editing)
+        return null;
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: rules, editing: editing, usedKeys: usedKeys, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-pinned-marker", children: ["Pinned \u00B7 ", label] }) }));
+}
+const align = (a) => (a ? { align: a } : {});
+function BadgesBlock(p) {
+    const { mode, values } = useRenderState();
+    const shown = (p.items || []).filter((b) => b.label && (mode === "names" || !b.when?.key || evaluateCondition(b.when, values)));
+    if (!shown.length && !p.editing)
+        return null;
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-badges", children: [shown.map((b, i) => ((0,jsx_runtime_namespaceObject.jsx)("span", { className: `cms-badge-print cms-badge-print--${p.look}`, children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: b.label }) }, i))), !shown.length && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: "Add badges in Content" })] }) }));
+}
+const pageTokens = (text, page, total) => (text || "").replace(/\{page\}/g, String(page)).replace(/\{pages\}/g, String(total));
+function MarginTextVisual(p) {
+    const { page } = useRenderState();
+    const box = {
+        top: `${p.inset_mm}mm`,
+        bottom: `${p.inset_mm}mm`,
+        [p.side]: `${p.offset_mm}mm`,
+        justifyContent: p.position === "top" ? "flex-start" : p.position === "bottom" ? "flex-end" : "center",
+    };
+    const text = {
+        writingMode: "vertical-rl",
+        transform: `translateX(${p.side === "left" ? "-50%" : "50%"})${p.direction === "up" ? " rotate(180deg)" : ""}`,
+        fontSize: `${p.size_pt}pt`,
+        fontWeight: p.bold ? 700 : 400,
+        color: p.color,
+    };
+    return ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-margin", style: box, children: (0,jsx_runtime_namespaceObject.jsx)("span", { style: text, children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: pageTokens(p.text, page?.number ?? 1, page?.total ?? 1) }) }) }));
+}
+
+;// ./src/template-builder/fieldSearch.ts
+// Deleting the search text back to empty returns to the text, leaving the "{" that opened the search.
+function exitOnQueryChange(prev, next) {
+    return prev !== "" && next === "" ? "keep_brace" : null;
+}
+// Backspace on an empty search deletes the "{" itself, as it would in the text; Escape just goes back.
+function exitOnKey(key, query) {
+    if (key === "Backspace" && query === "")
+        return "remove_brace";
+    if (key === "Escape")
+        return "keep_brace";
+    return null;
+}
+// Where a "{" was just typed (its index), or null when the change was anything else. Typing over a selection counts:
+// the text before the caret is unchanged, and the text after it is the old text after the selection.
+function typedBrace(prev, next, caret) {
+    const at = caret - 1;
+    if (at < 0 || next[at] !== "{" || next.length > prev.length + 1)
+        return null;
+    if (next.slice(0, at) !== prev.slice(0, at))
+        return null;
+    const after = next.slice(caret);
+    return prev.endsWith(after) && prev.length - after.length >= at ? at : null;
+}
+
+;// ./src/template-builder/ui.tsx
+/* unused harmony import specifier */ var useContext;
+
+
+const isGroup = (o) => "options" in o;
+function NativeButton({ children, onClick, disabled, kind = "default", size, active, danger, title, "aria-label": ariaLabel }) {
+    const className = kind === "link"
+        ? `cms-link${danger ? " cms-link--danger" : ""}`
+        : kind === "text"
+            ? "cms-icon-btn"
+            : `cms-btn${size === "small" ? " cms-btn--sm" : ""}${active || kind === "primary" ? " is-on" : ""}`;
+    return ((0,jsx_runtime_namespaceObject.jsx)("button", { type: "button", className: className, disabled: disabled, title: title, "aria-label": ariaLabel, onClick: onClick, children: children }));
+}
+function NativeSelect({ value, options, onChange, disabled, width, className, "aria-label": ariaLabel }) {
+    const option = (o) => ((0,jsx_runtime_namespaceObject.jsx)("option", { value: o.value, children: o.label }, o.value));
+    return ((0,jsx_runtime_namespaceObject.jsx)("select", { className: `cms-input${className ? ` ${className}` : ""}`, style: width !== undefined ? { width } : undefined, value: value, disabled: disabled, "aria-label": ariaLabel, onChange: (e) => onChange(e.target.value), children: options.map((o) => isGroup(o) ? ((0,jsx_runtime_namespaceObject.jsx)("optgroup", { label: o.label, children: o.options.map(option) }, o.label)) : (option(o))) }));
+}
+// The builder's flex rows size icon and link buttons by these classes, whatever the host renders.
+function withLayout(Host) {
+    return function HostButton(props) {
+        const layout = props.kind === "text" || props.kind === "link" ? `cms-act--${props.kind}` : "";
+        return (0,jsx_runtime_namespaceObject.jsx)(Host, { ...props, className: [layout, props.className].filter(Boolean).join(" ") || undefined });
+    };
+}
+const uiState = (ui) => ({
+    Button: ui?.Button ? withLayout(ui.Button) : NativeButton,
+    Select: ui?.Select ?? NativeSelect,
+    hostSelect: !!ui?.Select,
+});
+const UiContext = (0,external_react_namespaceObject.createContext)(uiState());
+const useUi = () => useContext(UiContext);
+
+;// ./src/template-builder/fields.tsx
+/* unused harmony import specifier */ var _jsxs;
+/* unused harmony import specifier */ var _jsx;
+/* unused harmony import specifier */ var _Fragment;
+/* unused harmony import specifier */ var useState;
+/* unused harmony import specifier */ var useEffect;
+/* unused harmony import specifier */ var useMemo;
+/* unused harmony import specifier */ var useRef;
+/* unused harmony import specifier */ var useSyncExternalStore;
+/* unused harmony import specifier */ var fields_cellFocus;
+/* unused harmony import specifier */ var createPortal;
+/* unused harmony import specifier */ var fields_typedBrace;
+/* unused harmony import specifier */ var fields_spanCells;
+/* unused harmony import specifier */ var fields_insertRow;
+/* unused harmony import specifier */ var fields_shiftRowIndexes;
+/* unused harmony import specifier */ var fields_deleteRow;
+/* unused harmony import specifier */ var fields_insertColumn;
+/* unused harmony import specifier */ var fields_shiftColumns;
+/* unused harmony import specifier */ var fields_deleteColumn;
+/* unused harmony import specifier */ var fields_cellPreview;
+/* unused harmony import specifier */ var fields_styleRange;
+/* unused harmony import specifier */ var fields_setSpan;
+/* unused harmony import specifier */ var fields_useUi;
+/* unused harmony import specifier */ var fields_CONDITION_OPS;
+/* unused harmony import specifier */ var fields_PRINT_ON;
+/* unused harmony import specifier */ var fields_VALUE_FORMATS;
+/* unused harmony import specifier */ var fields_TYPE_QUANTITY;
+/* unused harmony import specifier */ var fields_DEFAULT_LIST_MORE;
+/* unused harmony import specifier */ var checkImageFile;
+/* unused harmony import specifier */ var fields_lineFormat;
+/* unused harmony import specifier */ var fields_toggleMark;
+/* unused harmony import specifier */ var fields_setList;
+/* unused harmony import specifier */ var fields_setAlign;
+
+
+
+
+
+
+
+
+
+
+
+const FieldsContext = (0,external_react_namespaceObject.createContext)({
+    groups: [],
+    system: [],
+    index: {},
+    readOnly: false,
+    users: [],
+    parts: { headers: [], footers: [] },
+    letterheads: {},
+});
+const useFields = () => (0,external_react_namespaceObject.useContext)(FieldsContext);
+const scalar = (v) => v.type !== "list";
+function optionGroups(groups, system, filter, listKey, itemsOnly = false) {
+    const out = [];
+    if (listKey) {
+        const all = groups.flatMap((g) => g.variables.flatMap((v) => [v, ...(v.fields || [])]));
+        const list = all.find((v) => v.key === listKey);
+        const fields = (list?.fields || []).flatMap((f) => (f.type === "list" ? [f, ...(f.fields || [])] : [f]));
+        const usable = itemsOnly ? fields.filter((f) => f.type !== "list" && (filter === scalar || filter(f))) : fields.filter(filter);
+        if (usable.length)
+            out.push({ label: `Each ${list.label}`, options: usable.map((f) => ({ key: f.key, label: f.label, type: f.type })) });
+    }
+    if (itemsOnly)
+        return out;
+    groups.forEach((g) => {
+        const options = g.variables.filter(filter).map((v) => ({ key: v.key, label: v.label, type: v.type }));
+        if (options.length)
+            out.push({ label: g.label, options });
+    });
+    const sys = system.filter(filter).map((v) => ({ key: v.key, label: v.label, type: v.type }));
+    if (sys.length)
+        out.push({ label: "Document", options: sys });
+    return out;
+}
+const matches = (o, q) => {
+    const s = q.trim().toLowerCase();
+    return !s || o.label.toLowerCase().includes(s) || o.key.toLowerCase().includes(s);
+};
+function Row({ label, hint, children }) {
+    return (_jsxs("div", { className: "cms-row", children: [_jsx("div", { className: "cms-row__label", children: label }), _jsxs("div", { className: "cms-row__control", children: [children, hint && _jsx("div", { className: "cms-row__hint", children: hint })] })] }));
+}
+function Seg({ value, options, onChange }) {
+    const { readOnly } = useFields();
+    return (_jsx("div", { className: "cms-seg", role: "radiogroup", children: options.map((o) => (_jsx("button", { type: "button", role: "radio", "aria-checked": o.value === value, className: o.value === value ? "is-on" : "", disabled: readOnly, onClick: () => onChange(o.value), children: o.label }, String(o.value)))) }));
+}
+function Toggle({ checked, onChange, label }) {
+    const { readOnly } = useFields();
+    return (_jsxs("label", { className: "cms-toggle", children: [_jsx("input", { type: "checkbox", checked: !!checked, disabled: readOnly, onChange: (e) => onChange(e.target.checked) }), _jsx("span", { children: label })] }));
+}
+function TextInput({ value, onChange, placeholder }) {
+    const { readOnly } = useFields();
+    return _jsx("input", { className: "cms-input", value: value ?? "", placeholder: placeholder, readOnly: readOnly, onChange: (e) => onChange(e.target.value) });
+}
+const parseList = (text) => text
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+// A comma-separated list. It keeps the text as typed, so a comma or space just typed is not removed before the
+// next item.
+function ListInput({ value, onChange }) {
+    const { readOnly } = useFields();
+    const [text, setText] = useState(() => value.join(", "));
+    const joined = value.join("\n");
+    useEffect(() => {
+        if (parseList(text).join("\n") !== joined)
+            setText(value.join(", "));
+    }, [joined]);
+    return (_jsx("input", { className: "cms-input", value: text, readOnly: readOnly, onChange: (e) => {
+            setText(e.target.value);
+            onChange(parseList(e.target.value));
+        } }));
+}
+function NumberInput({ value, onChange, min, max, step }) {
+    const { readOnly } = useFields();
+    return (_jsx("input", { className: "cms-input cms-input--num", type: "number", value: Number.isFinite(value) ? value : "", min: min, max: max, step: step, readOnly: readOnly, onChange: (e) => onChange(Number(e.target.value)) }));
+}
+function Select({ value, options, onChange }) {
+    const { readOnly } = useFields();
+    const ui = fields_useUi();
+    return (_jsx(ui.Select, { value: String(value), disabled: readOnly, options: options.map((o) => ({ value: String(o.value), label: o.label })), onChange: (v) => {
+            const o = options.find((x) => String(x.value) === v);
+            if (o)
+                onChange(o.value);
+        } }));
+}
+function VariableSelect({ value, onChange, filter = scalar, listKey, placeholder = "Pick a field", allowNone, itemsOnly, }) {
+    const { groups, system, index, readOnly } = useFields();
+    const ui = fields_useUi();
+    const [query, setQuery] = useState("");
+    const all = useMemo(() => optionGroups(groups, system, filter, listKey, itemsOnly), [groups, system, filter, listKey, itemsOnly]);
+    // A host Select searches by itself; the native one gets a search box above it.
+    const nativeSearch = !ui.hostSelect && !readOnly && all.reduce((n, g) => n + g.options.length, 0) > 12;
+    const shown = all.map((g) => ({ ...g, options: g.options.filter((o) => !nativeSearch || matches(o, query)) })).filter((g) => g.options.length);
+    return (_jsxs("div", { className: "cms-vs", children: [nativeSearch && _jsx("input", { className: "cms-input cms-vs__search", placeholder: "Search fields", value: query, onChange: (e) => setQuery(e.target.value) }), _jsx(ui.Select, { value: value || "", disabled: readOnly, searchable: true, placeholder: allowNone ? undefined : placeholder, onChange: onChange, options: [
+                    { value: "", label: allowNone ? "None" : placeholder },
+                    ...(value && !index[value] ? [{ value, label: `${value} (not in this catalogue)` }] : []),
+                    ...shown.map((g) => ({ label: g.label, options: g.options.map((o) => ({ value: o.key, label: o.label })) })),
+                ] })] }));
+}
+// Typing "{" opens a field picker at the caret; picking inserts {key}.
+function scrollParentBottom(el) {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+        if (/(auto|scroll)/.test(getComputedStyle(p).overflowY))
+            return Math.min(p.getBoundingClientRect().bottom, window.innerHeight);
+    }
+    return window.innerHeight;
+}
+// anchor: show the list in a layer next to that element (in its own document, e.g. the canvas frame) instead of under
+// the parent; attach marks the layer as part of the canvas tools so Puck leaves its clicks alone.
+function FieldPopover({ listKey, onPick, onExit, onDismiss, anchor, attach, }) {
+    const { groups, system } = useFields();
+    const [query, setQuery] = (0,external_react_namespaceObject.useState)("");
+    const [active, setActive] = (0,external_react_namespaceObject.useState)(0);
+    const [up, setUp] = (0,external_react_namespaceObject.useState)(false);
+    const [place, setPlace] = (0,external_react_namespaceObject.useState)(null);
+    const box = (0,external_react_namespaceObject.useRef)(null);
+    const input = (0,external_react_namespaceObject.useRef)(null);
+    (0,external_react_namespaceObject.useEffect)(() => (attach && box.current ? attach(box.current) : undefined), [attach]);
+    // A floating list is hidden until placed, and hidden elements cannot take focus, so it is focused once shown.
+    (0,external_react_namespaceObject.useEffect)(() => {
+        if (anchor && place)
+            input.current?.focus();
+    }, [anchor, !!place]);
+    // Next to the anchor: below it, or above when there is no room below in its window.
+    (0,external_react_namespaceObject.useLayoutEffect)(() => {
+        const el = box.current;
+        if (!anchor || !el)
+            return;
+        const win = anchor.ownerDocument.defaultView;
+        const r = anchor.getBoundingClientRect();
+        const height = win?.innerHeight ?? 0;
+        const openUp = height - r.bottom < el.offsetHeight + 8 && r.top > el.offsetHeight + 8;
+        setPlace({
+            position: "fixed",
+            left: r.left,
+            right: "auto",
+            width: Math.max(r.width, 280),
+            margin: 0,
+            ...(openUp ? { top: "auto", bottom: height - r.top + 4 } : { top: r.bottom + 4, bottom: "auto" }),
+        });
+        el.scrollIntoView?.({ block: "nearest" });
+    }, [anchor]);
+    // Opens upward when the list would run past the bottom of its scroll area (e.g. the expanded table's cell editor).
+    (0,external_react_namespaceObject.useLayoutEffect)(() => {
+        const el = box.current;
+        const field = el?.parentElement;
+        if (!el || !field || anchor)
+            return;
+        const below = scrollParentBottom(field) - field.getBoundingClientRect().bottom;
+        setUp(below < el.offsetHeight + 8 && field.getBoundingClientRect().top > el.offsetHeight + 8);
+    }, []);
+    const flat = (0,external_react_namespaceObject.useMemo)(() => optionGroups(groups, system, () => true, listKey).flatMap((g) => g.options.map((o) => ({ ...o, group: g.label }))), [groups, system, listKey]);
+    const shown = flat.filter((o) => matches(o, query)).slice(0, 40);
+    const pick = (o) => o && onPick(o.type === "list" ? `=count(${o.key})` : o.key);
+    const layer = ((0,jsx_runtime_namespaceObject.jsxs)("div", { ref: box, className: `cms-pop${up ? " cms-pop--up" : ""}${anchor ? " cms-pop--floating" : ""}`, role: "listbox", style: anchor ? place ?? { position: "fixed", visibility: "hidden" } : undefined, onMouseDown: (e) => e.target !== e.currentTarget.firstChild && e.preventDefault(), children: [(0,jsx_runtime_namespaceObject.jsx)("input", { ref: input, className: "cms-input", autoFocus: true, placeholder: "Type to find a field", value: query, onBlur: onDismiss, onChange: (e) => {
+                    const exit = exitOnQueryChange(query, e.target.value);
+                    if (exit)
+                        return onExit(exit);
+                    setQuery(e.target.value);
+                    setActive(0);
+                }, onKeyDown: (e) => {
+                    if (anchor)
+                        e.stopPropagation();
+                    const exit = exitOnKey(e.key, query);
+                    if (exit) {
+                        e.preventDefault();
+                        onExit(exit);
+                        return;
+                    }
+                    if (e.key === "ArrowDown")
+                        setActive((a) => Math.min(a + 1, shown.length - 1));
+                    else if (e.key === "ArrowUp")
+                        setActive((a) => Math.max(a - 1, 0));
+                    else if (e.key === "Enter")
+                        pick(shown[active]);
+                    else
+                        return;
+                    e.preventDefault();
+                } }), (0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-pop__list", children: [shown.map((o, i) => ((0,jsx_runtime_namespaceObject.jsxs)("button", { type: "button", role: "option", "aria-selected": i === active, className: i === active ? "is-on" : "", onMouseDown: (e) => e.preventDefault(), onClick: () => pick(o), children: [(0,jsx_runtime_namespaceObject.jsx)("span", { children: o.label }), (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-pop__group", children: o.group })] }, `${o.group}-${o.key}`))), !shown.length && (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-pop__empty", children: "No field matches" })] })] }));
+    return anchor ? (0,external_react_dom_namespaceObject.createPortal)(layer, anchor.ownerDocument.body) : layer;
+}
+function TextWithVariables({ value, onChange, multiline, listKey, rows = 4, rich, }) {
+    const { readOnly, index } = useFields();
+    const ref = useRef(null);
+    // Where the field search was opened: at a typed "{" (brace) or from the { } button over the selection (start..end).
+    const [pop, setPop] = useState(null);
+    const setPopAt = (at) => setPop(at === null ? null : { at, end: at + 1, brace: true });
+    const text = value || "";
+    const focusAt = (caret) => setTimeout(() => {
+        const el = ref.current;
+        if (el) {
+            el.focus();
+            el.setSelectionRange(caret, caret);
+        }
+    });
+    const insertAt = (at, end, key) => {
+        onChange(`${text.slice(0, at)}{${key}}${text.slice(end)}`);
+        setPopAt(null);
+        focusAt(at + key.length + 2);
+    };
+    const leaveSearch = (how) => {
+        if (!pop)
+            return;
+        setPop(null);
+        if (!pop.brace)
+            focusAt(pop.at);
+        else if (how === "remove_brace" && text[pop.at] === "{") {
+            onChange(text.slice(0, pop.at) + text.slice(pop.at + 1));
+            focusAt(pop.at);
+        }
+        else
+            focusAt(pop.at + 1);
+    };
+    const openFromButton = () => {
+        const el = ref.current;
+        const at = el?.selectionStart ?? text.length;
+        setPop({ at, end: el?.selectionEnd ?? at, brace: false });
+    };
+    const pick = (key) => {
+        if (!pop)
+            return;
+        const insert = index[key]?.type === "list" && !key.startsWith("=") ? `=count(${key})` : key;
+        insertAt(pop.at, pop.brace ? pop.at + 1 : pop.end, insert);
+    };
+    const common = {
+        ref,
+        className: "cms-input",
+        value: text,
+        readOnly,
+        onChange: (e) => {
+            const next = e.target.value;
+            const caret = e.target.selectionStart ?? next.length;
+            const brace = fields_typedBrace(text, next, caret);
+            if (brace !== null)
+                setPopAt(brace);
+            onChange(next);
+        },
+    };
+    const [caret, setCaret] = useState(0);
+    const apply = (fn) => {
+        const el = ref.current;
+        const r = fn(text, el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length);
+        onChange(r.text);
+        setTimeout(() => {
+            const box = ref.current;
+            if (box) {
+                box.focus();
+                box.setSelectionRange(r.start, r.end);
+                setCaret(r.start);
+            }
+        });
+    };
+    const fmt = fields_lineFormat(text, caret);
+    const bar = rich && !readOnly && multiline && (_jsxs("div", { className: "cms-twv__bar", onMouseDown: (e) => e.preventDefault(), children: [_jsx("button", { type: "button", title: "Bold (Ctrl/\u2318+B)", onClick: () => apply((t, s, e) => fields_toggleMark(t, s, e, "b")), children: _jsx("b", { children: "B" }) }), _jsx("button", { type: "button", title: "Italic (Ctrl/\u2318+I)", onClick: () => apply((t, s, e) => fields_toggleMark(t, s, e, "i")), children: _jsx("i", { children: "I" }) }), _jsx("button", { type: "button", title: "Underline (Ctrl/\u2318+U)", onClick: () => apply((t, s, e) => fields_toggleMark(t, s, e, "u")), children: _jsx("u", { children: "U" }) }), _jsx("span", { className: "cms-twv__sep" }), _jsx("button", { type: "button", title: "Bullets", className: fmt.list === "bullet" ? "is-on" : "", onClick: () => apply((t, s, e) => fields_setList(t, s, e, "bullet")), children: "\u2022 List" }), _jsx("button", { type: "button", title: "Numbers", className: fmt.list === "number" ? "is-on" : "", onClick: () => apply((t, s, e) => fields_setList(t, s, e, "number")), children: "1. List" }), _jsx("span", { className: "cms-twv__sep" }), ["left", "center", "right", "justify"].map((a) => (_jsx("button", { type: "button", title: `Align ${a}`, className: fmt.align === a ? "is-on" : "", onClick: () => apply((t, s, e) => fields_setAlign(t, s, e, a)), children: a === "left" ? "⇤" : a === "center" ? "↔" : a === "right" ? "⇥" : "☰" }, a)))] }));
+    const keys = (e) => {
+        if (!rich || !(e.metaKey || e.ctrlKey))
+            return;
+        const mark = { b: "b", i: "i", u: "u" }[e.key.toLowerCase()];
+        if (!mark)
+            return;
+        e.preventDefault();
+        apply((t, s, en) => fields_toggleMark(t, s, en, mark));
+    };
+    const track = (e) => setCaret(e.currentTarget.selectionStart ?? 0);
+    return (_jsxs("div", { className: `cms-twv${readOnly ? "" : " cms-twv--button"}${bar ? " cms-twv--rich" : ""}`, children: [bar, multiline ? _jsx("textarea", { rows: rows, ...common, onKeyDown: keys, onKeyUp: track, onClick: track }) : _jsx("input", { ...common }), !readOnly && (_jsx("button", { type: "button", className: "cms-twv__btn", title: "Insert a field (or type { in the text)", "aria-label": "Insert a field", onMouseDown: (e) => e.preventDefault(), onClick: () => (pop ? setPop(null) : openFromButton()), children: "{ }" })), pop && !readOnly && _jsx(FieldPopover, { listKey: listKey, onPick: pick, onExit: leaveSearch, onDismiss: () => setPop(null) })] }));
+}
+function RuleGroupEditor({ value, onChange, listKey, emptyText = "Always – no condition" }) {
+    const { readOnly } = useFields();
+    const { Button } = fields_useUi();
+    const group = value || { match: "all", rules: [] };
+    const set = (i, patch) => onChange({ ...group, rules: group.rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
+    return (_jsxs("div", { className: "cms-rules", children: [group.rules.length > 1 && (_jsx(Seg, { value: group.match, onChange: (match) => onChange({ ...group, match }), options: [
+                    { value: "all", label: "All of these (AND)" },
+                    { value: "any", label: "Any of these (OR)" },
+                ] })), !group.rules.length && _jsx("div", { className: "cms-row__hint", children: emptyText }), group.rules.map((r, i) => {
+                const op = fields_CONDITION_OPS.find((o) => o.value === r.op) || fields_CONDITION_OPS[0];
+                return (_jsxs("div", { className: "cms-rule", children: [i > 0 && _jsx("span", { className: "cms-rule__join", children: group.match === "any" ? "OR" : "AND" }), _jsx(VariableSelect, { value: r.key, onChange: (key) => set(i, { key }), listKey: listKey, filter: () => true, placeholder: "Field to check" }), _jsxs("div", { className: "cms-rule__line", children: [_jsx(Select, { value: r.op, options: fields_CONDITION_OPS.map((o) => ({ value: o.value, label: o.label })), onChange: (v) => set(i, { op: v }) }), op.needsValue && _jsx(TextInput, { value: r.value ?? "", placeholder: "Value", onChange: (v) => set(i, { value: v }) }), !readOnly && (_jsx(Button, { kind: "text", size: "small", "aria-label": "Remove condition", onClick: () => onChange({ ...group, rules: group.rules.filter((_, j) => j !== i) }), children: "\u00D7" }))] })] }, i));
+            }), !readOnly && (_jsx(Button, { kind: "link", size: "small", onClick: () => onChange({ ...group, rules: [...group.rules, { key: "", op: "is_not_empty" }] }), children: "+ Add a condition" }))] }));
+}
+function RulesEditor({ value, onChange, pinned }) {
+    const { users } = useFields();
+    const rules = value || {};
+    const permissions = [...new Set(users.flatMap((u) => u.permissions))].sort();
+    return (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Show only when", children: _jsx(RuleGroupEditor, { value: rules.show_when, onChange: (show_when) => onChange({ ...rules, show_when }) }) }), _jsx(Row, { label: "Otherwise print", hint: "Printed in its place when the condition above is not met.", children: _jsx(TextInput, { value: rules.otherwise ?? "", placeholder: "Nothing", onChange: (otherwise) => onChange({ ...rules, otherwise }) }) }), _jsx(Row, { label: "Print on", hint: pinned ? "Which pages show this pinned item." : "Repeat blocks such as a compact header, or keep a block for the last page.", children: _jsx(Select, { value: rules.print_on ?? "once", options: fields_PRINT_ON, onChange: (print_on) => onChange({ ...rules, print_on }) }) }), _jsx(Row, { label: "Who can see it", hint: "Users without this permission don't get the block. Try it with Preview as.", children: _jsx(Select, { value: rules.permission ?? "", options: [{ value: "", label: "Everyone" }, ...permissions.map((p) => ({ value: p, label: p }))], onChange: (permission) => onChange({ ...rules, permission: permission || undefined }) }) }), _jsx(Row, { label: "If the user can't see a value", hint: "For fields that need a permission, such as buy and sell amounts.", children: _jsx(Seg, { value: rules.if_cant_see ?? "mask", onChange: (if_cant_see) => onChange({ ...rules, if_cant_see }), options: [
+                        { value: "mask", label: "Show Ø" },
+                        { value: "blank", label: "Blank" },
+                        { value: "hide", label: "Hide block" },
+                    ] }) })] }));
+}
+const key = (r, c) => `${r}:${c}`;
+function TableGridEditor({ grid, tableId, onChange, headerRows, repeatList, repeatFrom, repeatTo, subList, subRow, groupTotalRow, }) {
+    const { readOnly, index } = useFields();
+    const { Button } = fields_useUi();
+    const [anchor, setAnchor] = useState(null);
+    const [focus, setFocus] = useState(null);
+    const shared = useSyncExternalStore(fields_cellFocus.subscribe, fields_cellFocus.get, fields_cellFocus.get);
+    useEffect(() => {
+        if (!tableId || shared?.tableId !== tableId || (focus?.r === shared.r && focus?.c === shared.c))
+            return;
+        setAnchor({ r: shared.r, c: shared.c });
+        setFocus({ r: shared.r, c: shared.c });
+    }, [shared, tableId]);
+    useEffect(() => {
+        if (tableId && focus)
+            fields_cellFocus.set({ tableId, r: focus.r, c: focus.c });
+    }, [focus?.r, focus?.c, tableId]);
+    const [wide, setWide] = useState(false);
+    const columns = Math.max(1, grid.columns);
+    const rows = grid.rows.map((row) => ({ ...row, cells: Array.from({ length: columns }, (_, c) => row.cells[c] ?? "") }));
+    const cols = grid.cols;
+    // The cells each row shows, and how many columns each one covers.
+    const shown = (r) => fields_spanCells(rows[r], columns);
+    const range = anchor && focus
+        ? { r1: Math.min(anchor.r, focus.r), r2: Math.max(anchor.r, focus.r), c1: Math.min(anchor.c, focus.c), c2: Math.max(anchor.c, focus.c) }
+        : null;
+    const inRange = (r, c) => !!range && r >= range.r1 && r <= range.r2 && c >= range.c1 && c <= range.c2;
+    const commit = (next, rowIndexes) => onChange({ columns, rows, ...(cols ? { cols } : {}), ...next }, rowIndexes);
+    const setCell = (r, c, text) => commit({ rows: rows.map((row, i) => (i === r ? { ...row, cells: row.cells.map((t, j) => (j === c ? text : t)) } : row)) });
+    const rowList = (r) => (repeatList && r >= repeatFrom && r <= repeatTo ? repeatList : undefined);
+    const ix = {
+        header_rows: headerRows,
+        repeat_from: repeatFrom,
+        repeat_to: repeatTo,
+        ...(subRow !== undefined ? { sub_row: subRow } : {}),
+        ...(groupTotalRow !== undefined ? { group_total_row: groupTotalRow } : {}),
+    };
+    const addRow = (at) => commit({ rows: fields_insertRow(rows, columns, at) }, fields_shiftRowIndexes(ix, at, 1));
+    const removeRow = (at) => rows.length > 1 && commit({ rows: fields_deleteRow(rows, at) }, fields_shiftRowIndexes(ix, at, -1));
+    const addCol = (at) => commit({ columns: columns + 1, rows: fields_insertColumn(rows, at), cols: fields_shiftColumns(cols, at, 1) });
+    const removeCol = (at) => columns > 1 && commit({ columns: columns - 1, rows: fields_deleteColumn(rows, at), cols: fields_shiftColumns(cols, at, -1) });
+    const paste = (r0, c0, text) => {
+        const lines = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+        if (lines.length < 2 && lines[0].length < 2)
+            return false;
+        const needRows = Math.max(rows.length, r0 + lines.length);
+        const needCols = Math.max(columns, c0 + Math.max(...lines.map((l) => l.length)));
+        const next = Array.from({ length: needRows }, (_, r) => ({
+            ...(rows[r] || {}),
+            cells: Array.from({ length: needCols }, (_, c) => {
+                const pasted = lines[r - r0]?.[c - c0];
+                return pasted !== undefined && r >= r0 && c >= c0 ? pasted.trim() : rows[r]?.cells[c] ?? "";
+            }),
+        }));
+        commit({ columns: needCols, rows: next });
+        return true;
+    };
+    const editing = focus && focus.c < rows[focus.r]?.cells.length ? focus : null;
+    const preview = (text) => fields_cellPreview(text, (k) => index[k]?.label);
+    const minCol = wide ? 140 : 76;
+    useEffect(() => {
+        if (!wide)
+            return;
+        // An Escape already handled inside (the field search, a dropdown) doesn't close the wide view.
+        const close = (e) => e.key === "Escape" && !e.defaultPrevented && setWide(false);
+        window.addEventListener("keydown", close);
+        return () => window.removeEventListener("keydown", close);
+    }, [wide]);
+    const editor = (_jsxs("div", { className: `cms-grid${wide ? " cms-grid--wide" : ""}`, children: [_jsx("div", { className: "cms-grid__scroll", children: _jsxs("div", { className: "cms-grid__table", style: { gridTemplateColumns: `22px repeat(${columns}, minmax(0, 1fr))`, width: `max(100%, ${26 + columns * (minCol + 4)}px)` }, children: [_jsx("span", { className: "cms-grid__corner" }), Array.from({ length: columns }, (_, c) => (_jsx("span", { className: "cms-grid__head", children: String.fromCharCode(65 + c) }, c))), rows.map((row, r) => (_jsx(GridLine, { r: r, cells: row.cells, styles: row.styles, shown: shown(r), repeat: rowList(r) ? (subList && r === subRow ? "sub" : "item") : undefined, selected: inRange, onSelect: (c, shift) => {
+                                if (shift && anchor)
+                                    setFocus({ r, c });
+                                else {
+                                    setAnchor({ r, c });
+                                    setFocus({ r, c });
+                                }
+                            }, onType: setCell, onPaste: paste, preview: preview, readOnly: readOnly }, r)))] }) }), _jsx("div", { className: "cms-row__hint", children: "Shift-click to select several cells. A cell can span the columns to its right under Column. Paste from Excel or Sheets to fill the grid." }), !readOnly && (_jsxs("div", { className: "cms-grid__actions", children: [_jsx(Button, { size: "small", onClick: () => addRow(focus ? focus.r + 1 : rows.length), children: "+ Row" }), _jsx(Button, { size: "small", onClick: () => addCol(focus ? focus.c + 1 : columns), children: "+ Column" }), _jsx(Button, { size: "small", disabled: !focus || rows.length <= 1, onClick: () => focus && removeRow(focus.r), children: "\u2212 Row" }), _jsx(Button, { size: "small", disabled: !focus || columns <= 1, onClick: () => focus && removeCol(focus.c), children: "\u2212 Column" })] })), editing && (_jsxs("div", { className: "cms-grid__cell", children: [_jsxs("div", { className: "cms-row__label", children: ["Cell ", String.fromCharCode(65 + editing.c), editing.r + 1, rowList(editing.r) && ` · repeats for each ${index[repeatList]?.label ?? repeatList}`] }), _jsx(TextWithVariables, { multiline: true, rows: 3, value: rows[editing.r]?.cells[editing.c] ?? "", listKey: rowList(editing.r) || cols?.[editing.c]?.repeat_list || undefined, onChange: (t) => setCell(editing.r, editing.c, t) })] })), editing && !readOnly && (_jsx(CellSettings, { rows: rows, cols: cols, columns: columns, range: range ?? { r1: editing.r, r2: editing.r, c1: editing.c, c2: editing.c }, at: editing, onRows: (next) => commit({ rows: next }), onCols: (next) => commit({ cols: next }) }))] }));
+    const size = `${columns} columns · ${rows.length} rows`;
+    if (!wide) {
+        return (_jsxs(_Fragment, { children: [_jsxs("div", { className: "cms-grid__bar", children: [_jsx("span", { className: "cms-row__hint", children: size }), _jsx(Button, { kind: "link", size: "small", onClick: () => setWide(true), children: "Expand" })] }), editor] }));
+    }
+    return (_jsxs(_Fragment, { children: [_jsx("div", { className: "cms-row__hint", children: "Editing the cells in the wide view." }), createPortal(_jsx("div", { className: "cms-grid-modal", onMouseDown: (e) => e.target === e.currentTarget && setWide(false), children: _jsxs("div", { className: "cms-grid-modal__box", role: "dialog", "aria-label": "Table cells", children: [_jsxs("div", { className: "cms-grid-modal__head", children: [_jsx("strong", { children: "Table cells" }), _jsx("span", { className: "cms-row__hint", children: size }), _jsx(Button, { kind: "primary", size: "small", onClick: () => setWide(false), children: "Done" })] }), editor] }) }), document.body)] }));
+}
+// Pick an uploaded image, or upload a new one (PNG, JPG or SVG up to 2 MB).
+function AssetPicker({ value, onChange }) {
+    const { assets = [], upload, readOnly } = useFields();
+    const { Button } = fields_useUi();
+    const input = useRef(null);
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+    const pick = async (file) => {
+        if (!file || !upload)
+            return;
+        const problem = checkImageFile(file);
+        if (problem)
+            return setError(problem);
+        setBusy(true);
+        setError("");
+        try {
+            const asset = await upload(file);
+            onChange(asset.id);
+        }
+        catch (e) {
+            setError(e instanceof Error ? e.message : "The image could not be uploaded.");
+        }
+        finally {
+            setBusy(false);
+            if (input.current)
+                input.current.value = "";
+        }
+    };
+    return (_jsxs("div", { className: "cms-assets", children: [assets.length > 0 && (_jsx("div", { className: "cms-assets__grid", children: assets.map((a) => (_jsx("button", { type: "button", className: `cms-assets__item${a.id === value ? " is-active" : ""}`, title: `${a.name} · ${Math.round(a.bytes / 1024)} KB`, disabled: readOnly, onClick: () => onChange(a.id), children: _jsx("img", { src: a.url, alt: a.name }) }, a.id))) })), !readOnly && upload && (_jsxs(_Fragment, { children: [_jsx("input", { ref: input, type: "file", hidden: true, accept: "image/png,image/jpeg,image/svg+xml", "aria-label": "Image file", onChange: (e) => pick(e.target.files?.[0]) }), _jsx(Button, { size: "small", onClick: () => input.current?.click(), disabled: busy, children: busy ? "Uploading…" : "Upload image" })] })), _jsx("div", { className: "cms-row__hint", children: "PNG, JPG or SVG, up to 2 MB." }), error && _jsx("div", { className: "cms-row__hint cms-hint--warn", children: error })] }));
+}
+const CURRENCIES = (/* unused pure expression or super */ null && (["USD", "EUR", "INR", "AED", "GBP", "SGD", "CNY", "JPY", "SAR"]));
+// Format, decimals, how zero prints, case and (for amounts) converting the currency. Used by Field and table cells.
+function FormatEditor({ format, options, onChange, amounts, }) {
+    const o = options ?? {};
+    const set = (patch) => {
+        const next = { ...o, ...patch };
+        Object.keys(next).forEach((k) => next[k] === undefined && delete next[k]);
+        onChange(format, Object.keys(next).length ? next : undefined);
+    };
+    const conv = o.convert;
+    const convMode = !conv ? "" : conv.to_key ? "field" : conv.to ?? "";
+    return (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Format", children: _jsx(Select, { value: format, options: fields_VALUE_FORMATS, onChange: (f) => onChange(f, options) }) }), _jsx(Row, { label: "Decimals", children: _jsx(Seg, { value: o.decimals ?? -1, onChange: (d) => set({ decimals: d < 0 ? undefined : d }), options: [
+                        { value: -1, label: "Auto" },
+                        { value: 0, label: "0" },
+                        { value: 1, label: "1" },
+                        { value: 2, label: "2" },
+                        { value: 3, label: "3" },
+                    ] }) }), _jsx(Row, { label: "Zero prints as", children: _jsx(Seg, { value: o.zero ?? "show", onChange: (zero) => set({ zero: zero === "show" ? undefined : zero }), options: [
+                        { value: "show", label: "0" },
+                        { value: "empty", label: "Blank" },
+                        { value: "dash", label: "–" },
+                    ] }) }), _jsx(Row, { label: "Case", children: _jsx(Seg, { value: o.case ?? "", onChange: (c) => set({ case: (c || undefined) }), options: [
+                        { value: "", label: "As is" },
+                        { value: "upper", label: "UPPER" },
+                        { value: "lower", label: "lower" },
+                        { value: "title", label: "Title" },
+                    ] }) }), _jsx(Row, { label: "Print in unit", hint: "For weights and volumes that carry their unit (e.g. KGS, CBM). A print option lets ops pick the unit when printing.", children: _jsx(Select, { value: o.unit_to_key !== undefined ? "field" : o.unit_to ?? "", options: [
+                        { value: "", label: "As is" },
+                        { value: "kg", label: "kg" },
+                        { value: "lb", label: "lb" },
+                        { value: "mt", label: "mt (tonnes)" },
+                        { value: "cbm", label: "cbm" },
+                        { value: "cft", label: "cft" },
+                        { value: "field", label: "From a print option or field…" },
+                    ], onChange: (u) => set(u === "field" ? { unit_to: undefined, unit_to_key: o.unit_to_key ?? "" } : { unit_to: (u || undefined), unit_to_key: undefined }) }) }), o.unit_to_key !== undefined && (_jsx(Row, { label: "Unit from", hint: "Its value is the unit to print in, e.g. KGS, LBS or MTS.", children: _jsx(VariableSelect, { value: o.unit_to_key, onChange: (unit_to_key) => set({ unit_to_key }) }) })), _jsx(Row, { label: "If empty, print", hint: "Printed when the value is missing, e.g. N/A or \u2013.", children: _jsx(TextInput, { value: o.empty_text ?? "", onChange: (t) => set({ empty_text: t || undefined }) }) }), _jsx(Row, { label: "Lists: print at most", hint: "For a value that is a list (e.g. container numbers). 0 = all of them.", children: _jsx(NumberInput, { value: o.list_max ?? 0, min: 0, max: 500, onChange: (n) => set({ list_max: n > 0 ? n : undefined }) }) }), (o.list_max ?? 0) > 0 && (_jsx(Row, { label: "then print", hint: "{n} is the number of items left out.", children: _jsx(TextInput, { value: o.list_more ?? fields_DEFAULT_LIST_MORE, onChange: (t) => set({ list_more: t && t !== fields_DEFAULT_LIST_MORE ? t : undefined }) }) })), _jsx(Row, { label: "Separate list items with", children: _jsx(Seg, { value: o.list_join ?? "comma", onChange: (j) => set({ list_join: j === "comma" ? undefined : j }), options: [
+                        { value: "comma", label: "a, b" },
+                        { value: "and", label: "a and b" },
+                        { value: "slash", label: "a / b" },
+                        { value: "newline", label: "New line" },
+                    ] }) }), _jsx(Toggle, { checked: !!o.as_text, onChange: (as_text) => set({ as_text: as_text || undefined }), label: "Print exactly as stored (no number, date or amount format)" }), _jsx(Toggle, { checked: !!o.new_line_after, onChange: (new_line_after) => set({ new_line_after: new_line_after || undefined }), label: "Start a new line after the value" }), amounts && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Convert currency", hint: "Uses the company's exchange rates in the record. An amount with no rate prints unconverted.", children: _jsx(Select, { value: convMode, options: [
+                                { value: "", label: "Don't convert" },
+                                ...CURRENCIES.map((c) => ({ value: c, label: `To ${c}` })),
+                                { value: "field", label: "To the currency in a field…" },
+                            ], onChange: (v) => set({ convert: !v ? undefined : v === "field" ? { to_key: conv?.to_key ?? "", show_original: conv?.show_original } : { to: v, show_original: conv?.show_original } }) }) }), convMode === "field" && (_jsx(Row, { label: "Currency from", hint: "A currency field, or a print option such as Print in currency.", children: _jsx(VariableSelect, { value: conv?.to_key ?? "", onChange: (to_key) => set({ convert: { ...conv, to_key } }), filter: (v) => v.type === "currency" || v.key.startsWith("option.") }) })), conv && _jsx(Toggle, { checked: !!conv.show_original, onChange: (show_original) => set({ convert: { ...conv, show_original } }), label: "Also print the original amount" })] }))] }));
+}
+const letter = (c) => String.fromCharCode(65 + c);
+const BORDER_PRESETS = (/* unused pure expression or super */ null && ([
+    { value: "", label: "Table default" },
+    { value: "all", label: "All sides", border: { top: "thin", right: "thin", bottom: "thin", left: "thin" } },
+    { value: "thick", label: "All sides, thick", border: { top: "thick", right: "thick", bottom: "thick", left: "thick" } },
+    { value: "none", label: "No lines", border: { top: "none", right: "none", bottom: "none", left: "none" } },
+    { value: "top", label: "Top line only", border: { top: "thin", right: "none", bottom: "none", left: "none" } },
+    { value: "bottom", label: "Bottom line only", border: { top: "none", right: "none", bottom: "thin", left: "none" } },
+    { value: "top_bottom", label: "Top and bottom", border: { top: "thin", right: "none", bottom: "thin", left: "none" } },
+    { value: "left_right", label: "Left and right", border: { top: "none", right: "thin", bottom: "none", left: "thin" } },
+]));
+const presetOf = (border) => !border ? "" : BORDER_PRESETS.find((b) => b.border && JSON.stringify(b.border) === JSON.stringify(border))?.value ?? "custom";
+// Style for the selected cells, height for their rows, and the settings of the column the cursor is in.
+function CellSettings({ rows, cols, columns, range, at, onRows, onCols, }) {
+    const style = rows[at.r]?.styles?.[at.c] ?? {};
+    const multi = range.r1 !== range.r2 || range.c1 !== range.c2;
+    const where = multi ? `Cells ${letter(range.c1)}${range.r1 + 1}–${letter(range.c2)}${range.r2 + 1}` : `Cell ${letter(at.c)}${at.r + 1}`;
+    const span = fields_spanCells(rows[at.r] ?? { cells: [] }, columns).find((s) => s.c === at.c)?.span ?? 1;
+    const up = (patch) => onRows(fields_styleRange(rows, range, (old) => {
+        const next = { ...(old || {}), ...patch };
+        Object.keys(next).forEach((k) => (next[k] === undefined || next[k] === false || next[k] === "") && delete next[k]);
+        return Object.keys(next).length ? next : null;
+    }));
+    const col = cols?.[at.c] ?? {};
+    const setCol = (patch) => {
+        const next = Array.from({ length: columns }, (_, c) => cols?.[c] ?? null);
+        const merged = { ...(next[at.c] || {}), ...patch };
+        if (!merged.width_mm)
+            delete merged.width_mm;
+        if (!merged.min_width_mm)
+            delete merged.min_width_mm;
+        if (!merged.repeat_list)
+            delete merged.repeat_list;
+        if (!merged.hide_if_empty)
+            delete merged.hide_if_empty;
+        if (!merged.show_when?.rules?.length)
+            delete merged.show_when;
+        next[at.c] = Object.keys(merged).length ? merged : null;
+        onCols(next);
+    };
+    const height = rows[at.r]?.height_mm ?? 0;
+    const setHeight = (h) => onRows(rows.map((row, r) => (r >= range.r1 && r <= range.r2 ? { ...row, height_mm: h > 0 ? h : undefined } : row)));
+    const preset = presetOf(style.border);
+    return (_jsxs("div", { className: "cms-cellset", children: [_jsxs("div", { className: "cms-panel-sub", children: [where, " \u00B7 look"] }), _jsxs("div", { className: "cms-cellset__line", children: [_jsx(Toggle, { checked: !!style.bold, onChange: (bold) => up({ bold }), label: "Bold" }), _jsx(Toggle, { checked: !!style.italic, onChange: (italic) => up({ italic }), label: "Italic" })] }), _jsx(Row, { label: "Align", children: _jsx(Seg, { value: style.align ?? "left", onChange: (align) => up({ align: align === "left" ? undefined : align }), options: [
+                        { value: "left", label: "Left" },
+                        { value: "center", label: "Centre" },
+                        { value: "right", label: "Right" },
+                    ] }) }), _jsx(Row, { label: "Vertical", children: _jsx(Seg, { value: style.valign ?? "top", onChange: (valign) => up({ valign: valign === "top" ? undefined : valign }), options: [
+                        { value: "top", label: "Top" },
+                        { value: "middle", label: "Middle" },
+                        { value: "bottom", label: "Bottom" },
+                    ] }) }), _jsx(Row, { label: "Text size", children: _jsx(Seg, { value: style.size ?? "M", onChange: (size) => up({ size: size === "M" ? undefined : size }), options: [
+                        { value: "S", label: "S" },
+                        { value: "M", label: "M" },
+                        { value: "L", label: "L" },
+                        { value: "XL", label: "XL" },
+                    ] }) }), _jsx(Row, { label: "Text colour \u00B7 fill", children: _jsxs("div", { className: "cms-rule__line", children: [_jsx("input", { type: "color", className: "cms-color", "aria-label": "Text colour", value: style.color ?? "#111111", onChange: (e) => up({ color: e.target.value === "#111111" ? undefined : e.target.value }) }), _jsx("input", { type: "color", className: "cms-color", "aria-label": "Fill", value: style.fill ?? "#ffffff", onChange: (e) => up({ fill: e.target.value === "#ffffff" ? undefined : e.target.value }) }), (style.color || style.fill) && (_jsx("button", { type: "button", className: "cms-linkbtn", onClick: () => up({ color: undefined, fill: undefined }), children: "Clear" }))] }) }), _jsx(Row, { label: "Lines", hint: "Lines are shared with the next cell, so remove them on both cells to hide a line.", children: _jsx(Select, { value: preset, options: [...BORDER_PRESETS.map((b) => ({ value: b.value, label: b.label })), ...(preset === "custom" ? [{ value: "custom", label: "Custom" }] : [])], onChange: (v) => v !== "custom" && up({ border: BORDER_PRESETS.find((b) => b.value === v)?.border }) }) }), _jsxs("div", { className: "cms-panel-sub", children: [where, " \u00B7 values"] }), _jsx(FormatEditor, { format: style.format ?? "auto", options: style.format_options, amounts: true, onChange: (format, format_options) => up({ format: format === "auto" ? undefined : format, format_options }) }), _jsx("div", { className: "cms-panel-sub", children: range.r1 === range.r2 ? `Row ${range.r1 + 1}` : `Rows ${range.r1 + 1}–${range.r2 + 1}` }), _jsx(Row, { label: "Minimum height (mm)", hint: "0 = as tall as the text.", children: _jsx(NumberInput, { value: height, min: 0, max: 200, step: 1, onChange: setHeight }) }), _jsxs("div", { className: "cms-panel-sub", children: ["Column ", letter(at.c)] }), _jsx(Row, { label: "This cell spans", hint: "How many columns, starting here. Use it for titles over a group of columns or a long label row.", children: _jsx(NumberInput, { value: span, min: 1, max: columns - at.c, step: 1, onChange: (n) => onRows(rows.map((row, r) => (r === at.r ? fields_setSpan(row, columns, at.c, n) : row))) }) }), _jsx(Row, { label: "Width (mm)", hint: "0 = share the space left. Set mm on any column and the relative widths are ignored.", children: _jsx(NumberInput, { value: col.width_mm ?? 0, min: 0, max: 400, step: 1, onChange: (width_mm) => setCol({ width_mm }) }) }), _jsx(Row, { label: "Repeat this column for each", hint: "Columns from data: one column per item of the list (e.g. per container type). Its cells can use the item's fields, and lookup() reads a row's value for it, e.g. {=lookup(charge.rates, rate.type, type.code, rate.amount)}.", children: _jsx(VariableSelect, { value: col.repeat_list ?? "", onChange: (repeat_list) => setCol({ repeat_list }), filter: (v) => v.type === "list", allowNone: true }) }), _jsx(Row, { label: "Minimum width (mm)", hint: "0 = none. The column never prints narrower, also when columns share the width or are sized to their content.", children: _jsx(NumberInput, { value: col.min_width_mm ?? 0, min: 0, max: 200, step: 1, onChange: (min_width_mm) => setCol({ min_width_mm }) }) }), _jsx(Toggle, { checked: !!col.hide_if_empty, onChange: (hide_if_empty) => setCol({ hide_if_empty }), label: "Hide this column when it is empty on every row" }), _jsx(Row, { label: "Show this column only when", hint: "For example, a print option such as Show tax details is Yes.", children: _jsx(RuleGroupEditor, { value: col.show_when, onChange: (show_when) => setCol({ show_when }), emptyText: "Always shown" }) })] }));
+}
+// The grid shows a cell's bold, italic, alignment and fill, so styled cells are easy to spot.
+const gridCellLook = (st) => st ? { fontWeight: st.bold ? 600 : undefined, fontStyle: st.italic ? "italic" : undefined, textAlign: st.align, background: st.fill } : undefined;
+function GridLine({ r, cells, styles, shown, repeat, selected, onSelect, onType, onPaste, preview, readOnly, }) {
+    const [typing, setTyping] = useState(null);
+    return (_jsxs(_Fragment, { children: [_jsx("span", { className: `cms-grid__rownum${repeat ? " cms-grid__rownum--repeat" : ""}`, title: repeat ? "Repeats for each item" : undefined, children: repeat === "sub" ? "↻↻" : repeat ? "↻" : r + 1 }), shown.map(({ c, span }) => {
+                const text = cells[c] ?? "";
+                return (_jsx("input", { className: `cms-input cms-grid__input${selected(r, c) ? " is-active" : ""}${span > 1 ? " is-spanning" : ""}`, style: { ...gridCellLook(styles?.[c]), ...(span > 1 ? { gridColumn: `span ${span}` } : {}) }, value: typing === c ? text : preview(text), title: text, onFocus: () => setTyping(c), onBlur: () => setTyping(null), readOnly: readOnly, onMouseDown: (e) => onSelect(c, e.shiftKey), onChange: (e) => onType(r, c, e.target.value), onPaste: (e) => {
+                        if (readOnly)
+                            return;
+                        if (onPaste(r, c, e.clipboardData.getData("text/plain")))
+                            e.preventDefault();
+                    } }, key(r, c)));
+            })] }));
+}
+const OPTION_TYPES = (/* unused pure expression or super */ null && ([
+    { value: "yes_no", label: "On / off" },
+    { value: "text", label: "Text" },
+    { value: "select", label: "Pick list" },
+    { value: "record_picker", label: "Record picker" },
+    { value: "type_quantity", label: "Type + quantity" },
+    { value: "table_input", label: "Columns ops fill in" },
+    { value: "letter_head", label: "Letter head" },
+    { value: "landscape", label: "Landscape" },
+]));
+function PrintOptionsEditor({ options, onChange, usage, }) {
+    const { readOnly } = useFields();
+    const { Button } = fields_useUi();
+    const [open, setOpen] = useState(null);
+    const set = (id, patch) => onChange(options.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+    useEffect(() => {
+        if (open && !options.some((o) => o.id === open))
+            setOpen(null);
+    }, [open, options]);
+    return (_jsxs("div", { className: "cms-popts", children: [_jsx("p", { className: "cms-tb-hint", children: "Questions ops answer when they print, such as the title or whether to show charges. Use them in text as fields and in \u201CShow only when\u201D." }), options.map((o) => (_jsxs("div", { className: `cms-popt${open === o.id ? " is-open" : ""}`, children: [_jsxs("button", { type: "button", className: "cms-popt__head", onClick: () => setOpen(open === o.id ? null : o.id), children: [_jsxs("span", { children: [_jsx("b", { children: o.label }), _jsx("span", { className: "cms-popt__type", children: OPTION_TYPES.find((t) => t.value === o.type)?.label })] }), _jsx("span", { className: "cms-popt__used", children: usage(o.id) ? `Used by ${usage(o.id)}` : "Not used yet" })] }), open === o.id && (_jsxs("div", { className: "cms-popt__body", children: [_jsx(Row, { label: "Question", children: _jsx(TextInput, { value: o.label, onChange: (label) => set(o.id, { label }) }) }), _jsx(Row, { label: "Type", children: _jsx(Select, { value: o.type, options: OPTION_TYPES, onChange: (type) => set(o.id, {
+                                        type,
+                                        default: type === "yes_no" || type === "landscape" ? false : ["text", "select", "letter_head"].includes(type) ? "" : [],
+                                        columns: type === "type_quantity" ? fields_TYPE_QUANTITY : o.columns,
+                                    }) }) }), o.type === "yes_no" && (_jsx(Row, { label: "Default", children: _jsx(Seg, { value: !!o.default, onChange: (v) => set(o.id, { default: v }), options: [
+                                        { value: true, label: "Yes" },
+                                        { value: false, label: "No" },
+                                    ] }) })), o.type === "text" && (_jsx(Row, { label: "Default", children: _jsx(TextInput, { value: String(o.default ?? ""), onChange: (v) => set(o.id, { default: v }) }) })), o.type === "select" && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Choices", hint: "Separate with commas.", children: _jsx(ListInput, { value: o.options || [], onChange: (options) => set(o.id, { options }) }) }), _jsx(Row, { label: "Default", children: _jsx(Select, { value: String(o.default ?? ""), options: [{ value: "", label: "None" }, ...(o.options || []).map((x) => ({ value: x, label: x }))], onChange: (v) => set(o.id, { default: v }) }) })] })), o.type === "record_picker" && (_jsx(Row, { label: "Items of", hint: "Ops tick which items to print; tables over this list show only those.", children: _jsx(VariableSelect, { value: o.source ?? "", filter: (v) => v.type === "list", onChange: (source) => set(o.id, { source }), placeholder: "Pick a list" }) })), o.type === "table_input" && (_jsx(Row, { label: "Columns ops fill in", hint: "Separate with commas. Use the option as a list in a Table.", children: _jsx(ListInput, { value: o.columns || [], onChange: (columns) => set(o.id, { columns }) }) })), o.type === "type_quantity" && _jsx("div", { className: "cms-row__hint", children: "Ops type a container type and quantity, e.g. a CRO before container numbers exist." }), o.type === "letter_head" && _jsx("div", { className: "cms-row__hint", children: "Ops pick a letterhead from the library; it replaces the template's header for that print." }), o.type === "landscape" && _jsx("div", { className: "cms-row__hint", children: "When on, the page prints in landscape." }), ["text", "select", "table_input", "type_quantity", "record_picker"].includes(o.type) && (_jsx(Toggle, { checked: !!o.required, onChange: (required) => set(o.id, { required }), label: "Required: Print stays blocked until it is filled" })), _jsx(Row, { label: "Field name", children: _jsx("code", { className: "cms-code", children: `{option.${o.id}}` }) }), !readOnly && (_jsx(Button, { kind: "link", size: "small", danger: true, onClick: () => onChange(options.filter((x) => x.id !== o.id)), children: "Delete this option" }))] }))] }, o.id))), !readOnly && (_jsx(Button, { onClick: () => {
+                    const id = `opt_${Math.random().toString(36).slice(2, 7)}`;
+                    onChange([...options, { id, label: "New print option", type: "yes_no", default: false }]);
+                    setOpen(id);
+                }, children: "+ Add print option" }))] }));
+}
+
+;// ./src/template-builder/table.tsx
+/* unused harmony import specifier */ var table_evaluateGroup;
+/* unused harmony import specifier */ var table_wideChunks;
+
+
+
+
+
+
+
+
+
+const TABLE_FORMATS = (/* unused pure expression or super */ null && ([
+    { value: "fixed", label: "Fixed grid", hint: "Boxes in fixed places, like a form. A cell can span the columns to its right." },
+    { value: "rows", label: "Rows", hint: "One row for each item of a list, under a header row." },
+    { value: "grouped", label: "Grouped columns", hint: "Two header rows; a top cell can span the columns it groups. A top cell with an empty cell under it fills both rows." },
+    { value: "subtable", label: "Sub-table", hint: "A parent row for each item, then its sub-items under it." },
+    { value: "block", label: "Row with a block", hint: "Each item is a row whose cells hold several label : value lines." },
+    { value: "transposed", label: "Fields as rows, items as columns", hint: "Each row is a field; each item gets its own column." },
+]));
+const BORDER = { none: "none", thin: "0.6pt solid #333", thick: "1.5pt solid #111" };
+function cellCss(style) {
+    const css = {};
+    if (!style)
+        return css;
+    if (style.bold)
+        css.fontWeight = 600;
+    if (style.italic)
+        css.fontStyle = "italic";
+    if (style.align)
+        css.textAlign = style.align;
+    if (style.valign)
+        css.verticalAlign = style.valign;
+    if (style.size)
+        css.fontSize = `${SIZE_EM[style.size]}em`;
+    if (style.color)
+        css.color = style.color;
+    if (style.fill)
+        css.background = style.fill;
+    const b = style.border || {};
+    if (b.top)
+        css.borderTop = BORDER[b.top];
+    if (b.right)
+        css.borderRight = BORDER[b.right];
+    if (b.bottom)
+        css.borderBottom = BORDER[b.bottom];
+    if (b.left)
+        css.borderLeft = BORDER[b.left];
+    return css;
+}
+const isRepeating = (p) => p.format !== "fixed" && !!p.repeat_list;
+const annexureDefaults = () => ({
+    when: "more_than",
+    max_items: 10,
+    note: "As per Annexure {annexure} attached",
+    heading: "Annexure {annexure}",
+});
+const fillAnnex = (text, letter) => (text || "").replace(/\{annexure\}/g, letter);
+const annexLetter = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
+// Whether the table goes to an annexure on this record: more items (after Only where) than allowed in place.
+// Tables the pager may move to an annexure when they don't fit the page.
+const annexWhenOverflowing = (p, state) => p.annexure?.when === "overflows" && state.mode === "values" && isRepeating(p);
+function annexed(p, state) {
+    const a = p.annexure;
+    if (!a || a.when !== "more_than" || state.mode !== "values" || !isRepeating(p))
+        return false;
+    const items = (state.values[p.repeat_list] || []).filter((item) => table_evaluateGroup(p.only_where, state.values, item));
+    return items.length > Math.max(0, a.max_items || 0);
+}
+// Too-wide tables: mm columns wider than the page. Returns the text scale and the columns as shares of the page, or
+// null when the table fits or shrinking is off. Columns without a mm width count as 15 mm.
+function shrinkPlan(p, visible, printable, basePt) {
+    if (p.wide?.when_too_wide !== "shrink" || !printable || !p.grid.cols?.some((c) => (c?.width_mm ?? 0) > 0))
+        return null;
+    const mm = visible.map((c) => p.grid.cols?.[c]?.width_mm || 15);
+    const total = mm.reduce((a, b) => a + b, 0);
+    if (total <= printable)
+        return null;
+    const min = basePt ? Math.min(1, (p.wide.min_text_pt || 6.5) / basePt) : 0.7;
+    return { scale: Math.max(printable / total, min), widths: mm.map((w) => `${(w / total) * 100}%`) };
+}
+// The column parts this table prints in (one unless it is too wide and set to split).
+// The table as it prints with this record: columns from data expanded (only with values; the canvas in "field
+// names" mode shows each repeating column once, marked).
+function withDataColumns(p, state) {
+    if (state.mode !== "values" || p.format === "transposed" || p._col)
+        return p;
+    const exp = expandColumns(p.grid, p.widths, (key) => (Array.isArray(state.values[key]) ? state.values[key] : []));
+    return exp ? { ...p, grid: exp.grid, widths: exp.widths, _col: exp } : p;
+}
+function tableChunks(raw, state) {
+    const p = withDataColumns(raw, state);
+    if (p.wide?.when_too_wide !== "split")
+        return [[]];
+    const { hidden } = tableRows(p, state);
+    return table_wideChunks(p, Array.from({ length: p.grid.columns }, (_, c) => c).filter((c) => !hidden.has(c)), state.printable_mm);
+}
+// "Close up empty cells": in a row, a cell with nothing to print gives its width to the cell before it (or after
+// it when it is the first), so label : value boxes don't leave holes. Rows that are empty throughout stay as they are.
+function closeUp(row, values) {
+    if (row.kind !== "body" && row.kind !== "header")
+        return row;
+    const empty = row.cells.map((c) => cellIsEmpty(c.text, c.scope ?? values, c.item));
+    if (!empty.some(Boolean) || empty.every(Boolean))
+        return row;
+    const cells = [];
+    let carry = 0;
+    row.cells.forEach((c, i) => {
+        if (empty[i]) {
+            if (cells.length)
+                cells[cells.length - 1] = { ...cells[cells.length - 1], colSpan: cells[cells.length - 1].colSpan + c.colSpan };
+            else
+                carry += c.colSpan;
+            return;
+        }
+        cells.push({ ...c, colSpan: c.colSpan + carry });
+        carry = 0;
+    });
+    return { ...row, cells };
+}
+function cellIsEmpty(text, values, item) {
+    const parts = splitTokens(text);
+    if (parts.some((p) => p.kind === "formula"))
+        return false;
+    const literal = parts.filter((p) => p.kind === "text").map((p) => p.text).join("");
+    if (literal.replace(/[\s:/,·-]/g, ""))
+        return false;
+    return parts.filter((p) => p.kind === "token").every((p) => {
+        const key = p.key;
+        return isEmpty(item && key in item ? item[key] : values[key]);
+    });
+}
+function templateRow(p, r, rowKey, kind, item) {
+    const row = p.grid.rows[r];
+    const src = row?.cells || [];
+    const th = kind === "header";
+    const cells = spanCells(row || { cells: [] }, p.grid.columns).map(({ c, span }) => {
+        const colItem = p._col?.items[c];
+        return {
+            text: src[c] ?? "",
+            colSpan: span,
+            rowSpan: 1,
+            item: colItem ? { ...(item ?? {}), ...colItem } : item,
+            th,
+            col: c,
+            edit: p._col ? p._col.src[c] : c,
+            style: row?.styles?.[c],
+        };
+    });
+    return { key: rowKey, cells, kind, height_mm: row?.height_mm, src: r };
+}
+// Grouped columns: a top header cell over one column with an empty cell under it fills both header rows.
+function joinGroupedHeaders(p, header) {
+    if (p.format !== "grouped" || header.length < 2)
+        return header;
+    const [top, second, ...rest] = header;
+    const under = new Map(second.cells.map((c) => [c.col, c]));
+    const joined = new Set();
+    const cells = top.cells.map((c) => {
+        const below = c.col !== undefined ? under.get(c.col) : undefined;
+        if (c.colSpan !== 1 || !below || below.colSpan !== 1 || (below.text || "").trim())
+            return c;
+        joined.add(c.col);
+        return { ...c, rowSpan: 2 };
+    });
+    return [{ ...top, cells }, { ...second, cells: second.cells.filter((c) => c.col === undefined || !joined.has(c.col)) }, ...rest];
+}
+function sortItems(items, key, dir) {
+    if (!key)
+        return items;
+    const sorted = [...items].sort((a, b) => {
+        const x = a[key];
+        const y = b[key];
+        if (typeof x === "number" && typeof y === "number")
+            return x - y;
+        return String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true });
+    });
+    return dir === "desc" ? sorted.reverse() : sorted;
+}
+// The row printed after each group, if it is a real row outside the header and the repeating rows.
+function groupTotalRow(p, headerCount, from, to) {
+    const r = p.group_total_row ?? -1;
+    if (!p.group_by || !isRepeating(p) || p.format === "transposed")
+        return null;
+    return r >= headerCount && r < p.grid.rows.length && (r < from || r > to) ? r : null;
+}
+// Columns to drop: a column rule that fails, or a column empty on every body row (hide-if-empty, or the whole
+// table's "hide empty columns").
+function hiddenColumns(p, state, body) {
+    const hidden = new Set();
+    if (state.mode !== "values" || p.format === "transposed")
+        return hidden;
+    for (let c = 0; c < p.grid.columns; c++) {
+        const col = p.grid.cols?.[c];
+        if (col?.show_when && (col.show_when.rules || []).some((r) => r.key) && !evaluateGroup(col.show_when, state.values)) {
+            hidden.add(c);
+            continue;
+        }
+        if (!(col?.hide_if_empty || p.hide_empty_columns))
+            continue;
+        const covering = body
+            .filter((r) => r.kind === "body")
+            .map((row) => row.cells.find((cell) => cell.col !== undefined && cell.col <= c && c < cell.col + cell.colSpan))
+            .filter(Boolean);
+        // A cell spanning other columns keeps the column unless it is empty too.
+        if (covering.length && covering.every((cell) => cellIsEmpty(cell.text, cell.scope ?? state.values, cell.item)))
+            hidden.add(c);
+    }
+    // "Show at most N columns" without splitting: the columns after the first N shown are left out.
+    const max = p.wide?.max_columns ?? 0;
+    if (max > 0 && p.wide?.when_too_wide !== "split")
+        Array.from({ length: p.grid.columns }, (_, c) => c)
+            .filter((c) => !hidden.has(c))
+            .slice(max)
+            .forEach((c) => hidden.add(c));
+    return hidden;
+}
+function dropColumns(row, hidden) {
+    if (!hidden.size || row.kind === "group" || row.kind === "none")
+        return row;
+    const cells = row.cells
+        .map((cell) => {
+        if (cell.col === undefined)
+            return cell;
+        let span = 0;
+        for (let c = cell.col; c < cell.col + cell.colSpan; c++)
+            if (!hidden.has(c))
+                span++;
+        return span ? { ...cell, colSpan: span } : null;
+    })
+        .filter(Boolean);
+    return { ...row, cells };
+}
+// extraHidden: columns left out of this part of a too-wide table.
+function tableRows(p, state, extraHidden) {
+    const { mode, values, index } = state;
+    const rows = p.grid.rows;
+    const headerCount = Math.min(p.format === "grouped" ? Math.max(2, p.header_rows) : p.header_rows, rows.length);
+    const header = joinGroupedHeaders(p, Array.from({ length: headerCount }, (_, r) => templateRow(p, r, `h${r}`, "header")));
+    const body = [];
+    const repeating = isRepeating(p);
+    const from = Math.max(headerCount, Math.min(p.repeat_from, rows.length - 1));
+    const to = Math.max(from, Math.min(p.repeat_to, rows.length - 1));
+    const listLabel = index[p.repeat_list]?.label ?? p.repeat_list;
+    const totalRow = groupTotalRow(p, headerCount, from, to);
+    const subLabel = index[p.sub_list]?.label ?? p.sub_list;
+    if (p.format === "transposed" && repeating) {
+        const items = mode === "values" ? (values[p.repeat_list] || []) : [undefined];
+        const all = rows.map((row, r) => ({
+            key: `t${r}`,
+            kind: r < headerCount ? "header" : "body",
+            height_mm: row.height_mm,
+            cells: [
+                { text: row.cells[0] ?? "", colSpan: 1, rowSpan: 1, th: true, style: row.styles?.[0] },
+                ...items.map((item) => ({ text: row.cells[1] ?? "", colSpan: 1, rowSpan: 1, item, th: r < headerCount, style: row.styles?.[1] })),
+            ],
+        }));
+        return { header: all.filter((r) => r.kind === "header"), body: all.filter((r) => r.kind !== "header"), hidden: new Set() };
+    }
+    // Sub-table with the item's cells beside its sub-items: the item row and the sub-item row must be next to each
+    // other and have no spans, so each cell sits in its own column.
+    const beside = p.format === "subtable" &&
+        !!p.parent_beside &&
+        !!p.sub_list &&
+        from + 1 === p.sub_row &&
+        to === p.sub_row &&
+        !p.grid.rows.slice(from, to + 1).some((row) => row.spans?.some((s) => s !== 1));
+    const carryInSub = !!p.carry_field && !!p.sub_list && index[p.carry_field]?.listKey === p.sub_list;
+    const num = (v) => (typeof v === "number" ? v : Number(v) || 0);
+    // The item's carry field counts once, on its first row; a sub-item's on each sub-item row.
+    const itemRows = (item, i) => {
+        const rows = itemRowsRaw(item, i);
+        const cf = p.carry_field;
+        if (cf && !carryInSub && rows[0])
+            rows[0] = { ...rows[0], carry: num(item[cf]) };
+        if (rows[0])
+            rows[0] = { ...rows[0], itemStart: true };
+        return rows;
+    };
+    const subCarry = (sub) => (p.carry_field && carryInSub ? num(sub[p.carry_field]) : undefined);
+    const itemRowsRaw = (item, i) => {
+        const out = [];
+        const subs = p.format === "subtable" && p.sub_list ? (item[p.sub_list] || []) : [];
+        if (beside) {
+            const parent = templateRow(p, from, `i${i}-p`, "body", item);
+            if (!subs.length)
+                return [{ ...parent, zebra: i % 2 === 1 }];
+            const subRows = subs.map((sub, j) => ({ ...templateRow(p, p.sub_row, `i${i}-s${j}`, "body", { ...item, ...sub }), zebra: i % 2 === 1, carry: subCarry(sub) }));
+            parent.cells.forEach((cell) => {
+                if (cell.col === undefined || !(cell.text || "").trim())
+                    return;
+                subRows.forEach((sr, j) => {
+                    const at = sr.cells.findIndex((c) => c.col === cell.col);
+                    if (at < 0)
+                        return;
+                    if (j === 0)
+                        sr.cells[at] = { ...cell, rowSpan: subs.length, style: cell.style ?? sr.cells[at].style };
+                    else
+                        sr.cells.splice(at, 1);
+                });
+            });
+            subRows.slice(0, -1).forEach((sr) => (sr.keepNext = true));
+            return subRows;
+        }
+        for (let g = from; g <= to; g++) {
+            if (p.format === "subtable" && g === p.sub_row && p.sub_list) {
+                subs.forEach((sub, j) => out.push({ ...templateRow(p, g, `i${i}-${g}-${j}`, "body", { ...item, ...sub }), zebra: i % 2 === 1, carry: subCarry(sub) }));
+                continue;
+            }
+            // An item's own rows stay with its first sub-item.
+            out.push({ ...templateRow(p, g, `i${i}-${g}`, "body", item), zebra: i % 2 === 1, keepNext: p.format === "subtable" && g < p.sub_row && subs.length > 0 });
+        }
+        return out;
+    };
+    for (let r = headerCount; r < rows.length; r++) {
+        const inGroup = repeating && r >= from && r <= to;
+        if (r === totalRow) {
+            if (mode === "names")
+                body.push({ ...templateRow(p, r, `gt${r}`, "body"), repeat: "↻ After each group", total: true });
+            continue;
+        }
+        if (!inGroup) {
+            body.push(templateRow(p, r, `s${r}`, "body"));
+            continue;
+        }
+        if (r !== from)
+            continue;
+        if (mode === "names") {
+            if (p.group_by)
+                body.push({ key: "gh", kind: "group", cells: [{ text: p.group_heading || `{${p.group_by}}`, colSpan: p.grid.columns, rowSpan: 1, th: false }], repeat: "↻ Group heading" });
+            if (beside) {
+                const parent = templateRow(p, from, "n-p", "body", undefined);
+                const sub = templateRow(p, p.sub_row, "n-s", "body", undefined);
+                sub.cells = sub.cells.map((c) => {
+                    const pc = parent.cells.find((x) => x.col === c.col);
+                    return pc && (pc.text || "").trim() ? pc : c;
+                });
+                body.push({ ...sub, repeat: `↻ For each ${listLabel} · each ${subLabel}` });
+                continue;
+            }
+            for (let g = from; g <= to; g++) {
+                const row = templateRow(p, g, `n${g}`, "body", undefined);
+                row.repeat = g === from ? `↻ For each ${listLabel}` : p.format === "subtable" && g === p.sub_row ? `↻ For each ${subLabel}` : undefined;
+                body.push(row);
+            }
+            continue;
+        }
+        let items = (values[p.repeat_list] || []).filter((item) => evaluateGroup(p.only_where, values, item));
+        if (p.format === "subtable" && p.sub_list && p.hide_empty_parents)
+            items = items.filter((item) => (item[p.sub_list] || []).length > 0);
+        items = sortItems(items, p.sort_by, p.sort_dir);
+        if (!items.length) {
+            if (p.if_none)
+                body.push({ key: "none", kind: "none", cells: [{ text: p.if_none, colSpan: p.grid.columns, rowSpan: 1, th: false }] });
+            continue;
+        }
+        // Consecutive items with the same Group by value form one group (sort by the same field to gather them).
+        const groups = [];
+        items.forEach((item, i) => {
+            const value = p.group_by ? item[p.group_by] : undefined;
+            const last = groups[groups.length - 1];
+            if (last && (!p.group_by || last.value === value))
+                last.items.push(item);
+            else
+                groups.push({ value, items: [item], first: i });
+        });
+        groups.forEach((grp, gi) => {
+            if (p.group_by) {
+                const text = p.group_heading ? p.group_heading : String(grp.value ?? "—");
+                body.push({ key: `g${gi}`, kind: "group", keepNext: true, cells: [{ text, item: grp.items[0], colSpan: p.grid.columns, rowSpan: 1, th: false }] });
+            }
+            grp.items.forEach((item, k) => body.push(...itemRows(item, grp.first + k)));
+            if (totalRow !== null) {
+                const scope = { ...values, [p.repeat_list]: grp.items };
+                const row = templateRow(p, totalRow, `gt${gi}`, "body");
+                // Plain fields read the group's first item (e.g. its job number); totals add up the group's items.
+                body.push({ ...row, total: true, cells: row.cells.map((c) => ({ ...c, scope, item: grp.items[0] })) });
+            }
+        });
+    }
+    if (mode === "values" && (p.hide_empty_lines || p.format === "block")) {
+        body.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(cell.text, cell.scope ?? values, cell.item))));
+    }
+    let shown = body;
+    if (mode === "values" && p.hide_empty_rows) {
+        shown = body.filter((row) => row.kind !== "body" || row.total || row.cells.some((cell) => !cellIsEmpty(cell.text, cell.scope ?? values, cell.item)));
+    }
+    const hidden = hiddenColumns(p, state, shown);
+    extraHidden?.forEach((c) => hidden.add(c));
+    const tidy = (r) => {
+        const dropped = dropColumns(r, hidden);
+        return mode === "values" && p.close_up_empty ? closeUp(dropped, values) : dropped;
+    };
+    return { header: header.map(tidy), body: shown.map(tidy), hidden };
+}
+// Column widths for the visible columns: mm where a column has one (the rest share what is left), otherwise the
+// relative widths typed for the table, raised to each column's minimum width. Sized to content: only the minimums
+// (a <col> width is a minimum in an auto-layout table).
+function columnWidths(p, hidden, printable) {
+    const n = p.grid.columns;
+    const visible = Array.from({ length: n }, (_, c) => c).filter((c) => !hidden.has(c));
+    const mins = visible.map((c) => p.grid.cols?.[c]?.min_width_mm || undefined);
+    if (p.fit_columns)
+        return mins.some(Boolean) ? mins.map((m) => (m ? `${m}mm` : undefined)) : null;
+    if (p.grid.cols?.some((col) => (col?.width_mm ?? 0) > 0)) {
+        const fixed = visible.map((c) => p.grid.cols?.[c]?.width_mm || 0);
+        const autos = fixed.filter((w) => !w).length;
+        // The columns without mm share what is left; one below its minimum gets the minimum.
+        const share = printable && autos ? (printable - fixed.reduce((a, b) => a + b, 0)) / autos : 0;
+        return visible.map((_, i) => (fixed[i] ? `${fixed[i]}mm` : mins[i] && share < mins[i] ? `${mins[i]}mm` : undefined));
+    }
+    const typed = (p.widths || "").split(",").map((w) => Number(w.trim()));
+    const valid = typed.length === n && typed.every((w) => w > 0);
+    if (!valid && !mins.some(Boolean))
+        return null;
+    const rel = visible.map((c) => (valid ? typed[c] : 1));
+    const pct = printable && mins.some(Boolean) ? applyMinWidths(rel, mins, printable) : rel.map((w) => (w / rel.reduce((a, b) => a + b, 0)) * 100);
+    return pct.map((w) => `${w}%`);
+}
+// Typing in a cell (or a Text block) on the canvas (double-click). The text is saved once (Enter or clicking away), so
+// it is one undo step. Typing "{" (or the { } button) opens the field search next to the box, as in the panel; picking
+// a field puts {key} at the caret. Inside a repeating row the search also lists the item's fields.
+// initial: the draft to start from when it differs from the saved text (keys typed before the box opened).
+// multiline: Enter starts a new line and Ctrl / Cmd + Enter saves (Text blocks); otherwise Enter saves.
+function CellTyping({ text, initial, multiline, listKey, onDone }) {
+    const canvas = (0,external_react_namespaceObject.useContext)(CanvasContext);
+    const { index } = useFields();
+    const [draft, setDraft] = (0,external_react_namespaceObject.useState)(initial ?? text);
+    const draftRef = (0,external_react_namespaceObject.useRef)(initial ?? text);
+    draftRef.current = draft;
+    // Where the search was opened: at a typed "{" (brace), or from the button over the selection (at..end).
+    const [pop, setPop] = (0,external_react_namespaceObject.useState)(null);
+    const area = (0,external_react_namespaceObject.useRef)(null);
+    (0,external_react_namespaceObject.useEffect)(() => {
+        const el = area.current;
+        if (el)
+            el.setSelectionRange(el.value.length, el.value.length);
+    }, []);
+    const done = (0,external_react_namespaceObject.useRef)(false);
+    const finish = (value) => {
+        if (done.current)
+            return;
+        done.current = true;
+        onDone(value === text ? null : value);
+    };
+    const focusAt = (caret) => setTimeout(() => {
+        const el = area.current;
+        if (!el)
+            return;
+        el.focus();
+        el.setSelectionRange(caret, caret);
+    });
+    const pick = (key) => {
+        if (!pop)
+            return;
+        const insert = index[key]?.type === "list" && !key.startsWith("=") ? `=count(${key})` : key;
+        const end = pop.brace ? pop.at + 1 : pop.end;
+        setDraft(`${draft.slice(0, pop.at)}{${insert}}${draft.slice(end)}`);
+        setPop(null);
+        focusAt(pop.at + insert.length + 2);
+    };
+    const leave = (how) => {
+        if (!pop)
+            return;
+        setPop(null);
+        if (!pop.brace)
+            focusAt(pop.at);
+        else if (how === "remove_brace" && draft[pop.at] === "{") {
+            setDraft(draft.slice(0, pop.at) + draft.slice(pop.at + 1));
+            focusAt(pop.at);
+        }
+        else
+            focusAt(pop.at + 1);
+    };
+    const wrap = (0,external_react_namespaceObject.useRef)(null);
+    const finishRef = (0,external_react_namespaceObject.useRef)(finish);
+    finishRef.current = finish;
+    // Clicking anywhere else saves, also where the canvas keeps focus from moving (so no blur happens).
+    (0,external_react_namespaceObject.useEffect)(() => {
+        const doc = wrap.current?.ownerDocument;
+        if (!doc)
+            return;
+        const away = (e) => {
+            const t = e.target;
+            if (wrap.current?.contains(t) || t?.closest?.(".cms-pop--floating"))
+                return;
+            finishRef.current(draftRef.current);
+        };
+        doc.addEventListener("pointerdown", away, true);
+        return () => doc.removeEventListener("pointerdown", away, true);
+    }, []);
+    const stop = (e) => e.stopPropagation();
+    return ((0,jsx_runtime_namespaceObject.jsxs)("span", { ref: wrap, className: "cms-celledit-wrap", onClick: stop, onDoubleClick: stop, children: [(0,jsx_runtime_namespaceObject.jsx)("textarea", { ref: area, className: "cms-celledit", autoFocus: true, rows: Math.max(1, draft.split("\n").length), value: draft, onChange: (e) => {
+                    const next = e.target.value;
+                    const caret = e.target.selectionStart ?? next.length;
+                    const brace = typedBrace(draft, next, caret);
+                    if (brace !== null)
+                        setPop({ at: brace, end: brace + 1, brace: true });
+                    setDraft(next);
+                }, onKeyDown: (e) => {
+                    e.stopPropagation();
+                    if (e.key === "Escape")
+                        finish(null);
+                    else if (e.key === "Enter" && (multiline ? e.metaKey || e.ctrlKey : !e.shiftKey)) {
+                        e.preventDefault();
+                        finish(draft);
+                    }
+                }, 
+                // While the search is open, focus is in its box: that is not "clicking away".
+                onBlur: () => !pop && finish(draft) }), (0,jsx_runtime_namespaceObject.jsx)("button", { type: "button", className: "cms-celledit__btn", title: "Insert a field (or type {)", "aria-label": "Insert a field", onMouseDown: (e) => e.preventDefault(), onClick: () => {
+                    if (pop)
+                        return leave("keep_brace");
+                    const el = area.current;
+                    const at = el?.selectionStart ?? draft.length;
+                    setPop({ at, end: el?.selectionEnd ?? at, brace: false });
+                }, children: "{ }" }), pop && ((0,jsx_runtime_namespaceObject.jsx)(FieldPopover, { listKey: listKey, anchor: area.current, attach: canvas?.attachHandle, onPick: pick, onExit: leave, onDismiss: () => {
+                    // The search lost focus to something else on the page: close it and save, as clicking away does.
+                    setPop(null);
+                    finish(draftRef.current);
+                } }))] }));
+}
+function TableBlock(props) {
+    const state = useRenderState();
+    const p = withDataColumns(props, state);
+    // On the canvas, clicking a cell focuses it in the panel's cell grid and the table bar.
+    const canvas = (0,external_react_namespaceObject.useContext)(CanvasContext);
+    const live = p.editing && !!canvas && !state.paginated;
+    const focus = (0,external_react_namespaceObject.useSyncExternalStore)(cellFocus.subscribe, cellFocus.get, cellFocus.get);
+    const tableRef = (0,external_react_namespaceObject.useRef)(null);
+    (0,external_react_namespaceObject.useEffect)(() => (live && tableRef.current ? canvas.attach(tableRef.current) : undefined), [live, canvas]);
+    // Double-click a cell to type in it on the page; Enter or clicking away saves, Escape cancels.
+    const [typing, setTyping] = (0,external_react_namespaceObject.useState)(null);
+    const cellAt = (target) => {
+        const td = target?.closest?.("[data-cell]");
+        if (!td)
+            return null;
+        const [r, c] = (td.dataset.cell || "").split(":").map(Number);
+        return { r, c };
+    };
+    const onCellDoubleClick = (e) => {
+        const at = cellAt(e.target);
+        if (at)
+            setTyping(at);
+    };
+    const [menu, setMenu] = (0,external_react_namespaceObject.useState)(null);
+    const closeMenu = (0,external_react_namespaceObject.useCallback)(() => setMenu(null), []);
+    const onCellMenu = (e) => {
+        const at = cellAt(e.target);
+        if (!at)
+            return;
+        e.preventDefault();
+        cellFocus.set({ tableId: p.id, r: at.r, c: at.c });
+        setTimeout(() => canvas?.select(p.id), 0);
+        setMenu({ x: e.clientX, y: e.clientY, r: at.r, c: at.c, span: Math.max(1, p.grid.rows[at.r]?.spans?.[at.c] || 1), columns: p.grid.columns, rows: p.grid.rows.length });
+    };
+    const wrapRef = (0,external_react_namespaceObject.useRef)(null);
+    const onCellClick = (e) => {
+        const td = e.target?.closest?.("[data-cell]");
+        if (!td)
+            return;
+        const [r, c] = (td.dataset.cell || "").split(":").map(Number);
+        cellFocus.set({ tableId: p.id, r, c });
+        // After Puck's own click handling, which would otherwise leave the table unselected.
+        setTimeout(() => canvas?.select(p.id), 0);
+    };
+    const slice = state.slices?.[p.id];
+    let { header, body, hidden } = tableRows(p, state);
+    // A part of a too-wide table: the columns of the other parts are left out (the repeated ones stay).
+    const chunks = slice?.chunk !== undefined ? wideChunks(p, Array.from({ length: p.grid.columns }, (_, c) => c).filter((c) => !hidden.has(c)), state.printable_mm) : null;
+    if (chunks && chunks.length > 1 && slice?.chunk !== undefined) {
+        const keep = new Set(chunks[slice.chunk]);
+        const others = new Set(Array.from({ length: p.grid.columns }, (_, c) => c).filter((c) => !keep.has(c)));
+        ({ header, body, hidden } = tableRows(p, state, others));
+    }
+    const shownBody = slice ? body.slice(slice.from, slice.to) : body;
+    const shownHeader = slice && slice.continued && !p.repeat_header ? [] : header;
+    const visible = Array.from({ length: p.grid.columns }, (_, c) => c).filter((c) => !hidden.has(c));
+    const shrink = p.format === "transposed" ? null : shrinkPlan(p, visible, state.printable_mm, state.base_pt);
+    const widths = shrink ? shrink.widths : columnWidths(p, hidden, state.printable_mm);
+    const resizable = live && !p._col && !p.fit_columns && p.format !== "transposed" && hidden.size === 0 && !shrink && !(chunks && chunks.length > 1) && p.grid.columns > 1;
+    const commitWidths = (px) => {
+        if (p.grid.cols?.some((col) => (col?.width_mm ?? 0) > 0))
+            canvas.patchProps(p.id, { grid: { ...p.grid, cols: px.map((w, i) => ({ ...(p.grid.cols?.[i] ?? {}), width_mm: Math.max(3, Math.round((w * 25.4) / 96)) })) } });
+        else
+            canvas.patchProps(p.id, { widths: toPercents(px).join(", ") });
+    };
+    // Every column repeats for a list that is empty in this record: nothing to print but "If none".
+    if (p._col && p.grid.columns === 0)
+        return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: p.if_none ? (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__none", children: p.if_none }) : null }));
+    if (slice?.annex?.role === "note")
+        return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-annex-note", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: fillAnnex(p.annexure?.note ?? "", slice.annex.letter) }) }) }));
+    const columns = p.format === "transposed" ? (header[0] || body.find((r) => r.kind === "body"))?.cells.length ?? 1 : p.grid.columns - hidden.size;
+    const colSpanAll = Math.max(1, columns);
+    const cls = `cms-table cms-table--${p.borders}${p.zebra ? " cms-table--zebra" : ""}`;
+    const cell = (c, i, row) => {
+        const Tag = c.th ? "th" : "td";
+        const css = { ...(c.th && p.header_fill ? { background: p.header_fill } : {}), ...cellCss(c.style) };
+        return ((0,jsx_runtime_namespaceObject.jsxs)(Tag, { colSpan: c.colSpan > 1 ? c.colSpan : undefined, rowSpan: c.rowSpan > 1 ? c.rowSpan : undefined, style: Object.keys(css).length ? css : undefined, "data-cell": live && row.src !== undefined && c.edit !== undefined ? `${row.src}:${c.edit}` : undefined, className: live && focus?.tableId === p.id && focus.r === row.src && focus.c === c.edit ? "cms-cell--focus" : undefined, children: [row.repeat && i === 0 && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-table__marker", children: row.repeat }), state.mode !== "values" && row.key === "h0" && c.col !== undefined && p.grid.cols?.[c.col]?.repeat_list && ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-table__marker", children: ["\u21BB Column for each ", state.index[p.grid.cols[c.col].repeat_list]?.label ?? p.grid.cols[c.col].repeat_list] })), live && typing && typing.r === row.src && typing.c === c.edit && c.col === (p._col ? p._col.src.indexOf(c.edit) : c.edit) ? ((0,jsx_runtime_namespaceObject.jsx)(CellTyping, { text: p.grid.rows[typing.r]?.cells[typing.c] ?? "", listKey: (p.repeat_list && typing.r >= p.repeat_from && typing.r <= p.repeat_to ? p.repeat_list : undefined) || props.grid.cols?.[typing.c]?.repeat_list || undefined, onDone: (text) => {
+                        const at = typing;
+                        setTyping(null);
+                        if (text !== null && at)
+                            canvas.editTable(p.id, { kind: "text", r: at.r, c: at.c, text });
+                    } })) : ((0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: c.text, item: c.item, values: c.scope, mask: p.rules?.if_cant_see, format: c.style?.format, options: c.style?.format_options }))] }, i));
+    };
+    const height = (row) => (row.height_mm ? { height: `${row.height_mm}mm` } : undefined);
+    // The running total of the carry field over the rows before row n, formatted like the field.
+    const carried = (n) => {
+        if (!p.carry_field || state.mode !== "values")
+            return null;
+        const sum = body.slice(0, n).reduce((acc, row) => acc + (row.carry ?? 0), 0);
+        return formatValue(Math.round(sum * 100) / 100, state.index[p.carry_field], undefined, state.values) || "0";
+    };
+    const tableEl = ((0,jsx_runtime_namespaceObject.jsxs)("table", { ref: tableRef, onClick: live ? onCellClick : undefined, onDoubleClick: live ? onCellDoubleClick : undefined, onContextMenu: live ? onCellMenu : undefined, className: cls, style: shrink ? { ...tableCss({ ...p, width: "full" }), fontSize: `${shrink.scale}em` } : p.fit_columns ? { ...tableCss(p), tableLayout: "auto" } : tableCss(p), children: [widths && widths.length === columns ? ((0,jsx_runtime_namespaceObject.jsx)("colgroup", { children: widths.map((w, i) => ((0,jsx_runtime_namespaceObject.jsx)("col", { style: w ? { width: w } : undefined }, i))) })) : (resizable && ((0,jsx_runtime_namespaceObject.jsx)("colgroup", { children: Array.from({ length: columns }, (_, i) => ((0,jsx_runtime_namespaceObject.jsx)("col", {}, i))) }))), shownHeader.length > 0 && ((0,jsx_runtime_namespaceObject.jsx)("thead", { children: shownHeader.map((row) => ((0,jsx_runtime_namespaceObject.jsx)("tr", { style: height(row), children: row.cells.map((c, i) => cell(c, i, row)) }, row.key))) })), (0,jsx_runtime_namespaceObject.jsx)("tbody", { children: shownBody.map((row, i) => {
+                    const n = (slice?.from ?? 0) + i;
+                    const keep = row.keepNext ? "1" : undefined;
+                    if (row.kind === "group")
+                        return ((0,jsx_runtime_namespaceObject.jsx)("tr", { className: `cms-table__group${row.repeat ? " cms-table__repeat" : ""}`, "data-row": n, "data-keep": keep, children: (0,jsx_runtime_namespaceObject.jsxs)("td", { colSpan: colSpanAll, children: [row.repeat && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-table__marker", children: row.repeat }), (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: row.cells[0].text, item: row.cells[0].item, mask: p.rules?.if_cant_see })] }) }, row.key));
+                    if (row.kind === "none")
+                        return ((0,jsx_runtime_namespaceObject.jsx)("tr", { "data-row": n, children: (0,jsx_runtime_namespaceObject.jsx)("td", { colSpan: colSpanAll, className: "cms-table__none", children: row.cells[0].text }) }, row.key));
+                    const cls = [row.repeat ? "cms-table__repeat" : "", row.zebra ? "cms-table__odd" : "", row.total ? "cms-table__total" : ""].filter(Boolean).join(" ");
+                    return ((0,jsx_runtime_namespaceObject.jsx)("tr", { "data-row": n, "data-keep": keep, "data-item": row.itemStart ? "1" : undefined, className: cls || undefined, style: height(row), children: row.cells.map((c, j) => cell(c, j, row)) }, row.key));
+                }) })] }));
+    return ((0,jsx_runtime_namespaceObject.jsxs)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: [slice?.continued && !(slice.annex?.role === "annex" && slice.annex.first) && (p.top_text || carried(slice.from) !== null) && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__cont", children: [p.top_text, carried(slice.from) !== null ? `Brought forward: ${carried(slice.from)}` : ""].filter(Boolean).join(" · ") })), slice?.annex?.role === "annex" && slice.annex.first && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-annex-heading", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: fillAnnex(p.annexure?.heading ?? "", slice.annex.letter) }) })), chunks && chunks.length > 1 && slice?.chunk !== undefined && !slice.continued && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__cont cms-table__part", children: (p.wide?.part_label || "Part {part} of {parts}").replace(/\{part\}/g, String(slice.chunk + 1)).replace(/\{parts\}/g, String(chunks.length)) })), live ? ((0,jsx_runtime_namespaceObject.jsxs)("div", { ref: wrapRef, className: "cms-resizable", children: [resizable && (0,jsx_runtime_namespaceObject.jsx)(ColumnResizer, { box: wrapRef, edges: () => edgesOf(wrapRef.current, Array.from(tableRef.current?.querySelectorAll(":scope > colgroup > col") ?? [])), onCommit: commitWidths }), focus?.tableId === p.id && (0,jsx_runtime_namespaceObject.jsx)(GridLabels, { box: wrapRef, table: tableRef }), tableEl] })) : (tableEl), menu && tableRef.current && (0,jsx_runtime_namespaceObject.jsx)(CellMenu, { tableId: p.id, menu: menu, doc: tableRef.current.ownerDocument, onClose: closeMenu }), slice?.annex?.role === "in_place" && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-annex-note", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: fillAnnex(p.annexure?.note ?? "", slice.annex.letter) }) })), slice?.continues && (p.end_text || carried(slice.to) !== null) && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__cont", children: [p.end_text, carried(slice.to) !== null ? `Carried forward: ${carried(slice.to)}` : ""].filter(Boolean).join(" · ") }))] }));
+}
+// The table's own width and where it sits when narrower than the page.
+function tableCss(p) {
+    const v = p.width_value ?? 0;
+    const css = {};
+    if (p.width === "percent" && v > 0)
+        css.width = `${Math.min(100, v)}%`;
+    else if (p.width === "mm" && v > 0)
+        css.width = `${v}mm`;
+    else if (p.width === "auto")
+        Object.assign(css, { width: "auto", tableLayout: "auto" });
+    else
+        return undefined;
+    if (p.align === "center")
+        Object.assign(css, { marginLeft: "auto", marginRight: "auto" });
+    else if (p.align === "right")
+        css.marginLeft = "auto";
+    return css;
+}
+const tableDefaults = () => ({
+    grid: { columns: 3, rows: [{ cells: ["Column 1", "Column 2", "Column 3"] }, { cells: ["", "", ""] }] },
+    format: "fixed",
+    header_rows: 1,
+    repeat_list: "",
+    repeat_from: 1,
+    repeat_to: 1,
+    sub_list: "",
+    sub_row: 2,
+    only_where: { match: "all", rules: [] },
+    sort_by: "",
+    sort_dir: "asc",
+    group_by: "",
+    if_none: "",
+    hide_empty_lines: false,
+    hide_empty_columns: false,
+    repeat_header: true,
+    widths: "",
+    width: "full",
+    width_value: 0,
+    align: "left",
+    borders: "all",
+    zebra: false,
+    header_fill: "#f2f3f5",
+    end_text: "Continued on next page",
+    top_text: "Continued from previous page",
+    style: {},
+    rules: { print_on: "once" },
+});
+
+;// ./src/template-builder/columns.ts
+// Layout rows of columns (like GrapesJS's "1 Column", "2 Columns", "3 Columns", "2 Columns 3/7"): any block can be
+// dropped into a column. Each palette tile is its own component type so dragging it in brings its layout; they share
+// one renderer and one panel, and the layout can be changed afterwards.
+const COLUMN_SLOTS = ["col1", "col2", "col3", "col4", "col5", "col6"];
+const MAX_COLUMNS = COLUMN_SLOTS.length;
+const COLUMN_PRESETS = [
+    { value: "1", label: "1 column", widths: [1] },
+    { value: "2", label: "2 columns", widths: [1, 1] },
+    { value: "3", label: "3 columns", widths: [1, 1, 1] },
+    { value: "4", label: "4 columns", widths: [1, 1, 1, 1] },
+    { value: "5", label: "5 columns", widths: [1, 1, 1, 1, 1] },
+    { value: "6", label: "6 columns", widths: [1, 1, 1, 1, 1, 1] },
+    { value: "3/7", label: "2 columns (30 / 70)", widths: [3, 7] },
+    { value: "7/3", label: "2 columns (70 / 30)", widths: [7, 3] },
+    { value: "1/2", label: "2 columns (33 / 67)", widths: [1, 2] },
+    { value: "2/1", label: "2 columns (67 / 33)", widths: [2, 1] },
+];
+// The palette tiles: component type → the layout it starts with and the tile's name.
+const COLUMN_TYPES = {
+    Columns1: { layout: "1", tile: "1 Column" },
+    Columns2: { layout: "2", tile: "2 Columns" },
+    Columns3: { layout: "3", tile: "3 Columns" },
+    Columns37: { layout: "3/7", tile: "2 Columns 3/7" },
+};
+const isColumns = (type) => type in COLUMN_TYPES;
+const columnsDefaults = (layout) => ({
+    layout,
+    widths: "",
+    gap_mm: 3,
+    valign: "top",
+    lines: "none",
+    col1: [],
+    col2: [],
+    col3: [],
+    col4: [],
+    col5: [],
+    col6: [],
+});
+// "28, 72" → [28, 72]; null unless 1–6 positive numbers.
+function parseWidths(text) {
+    const parts = (text || "").split(/[,/]/).map((t) => Number(t.trim()));
+    return parts.length >= 1 && parts.length <= MAX_COLUMNS && parts.every((w) => w > 0) ? parts : null;
+}
+// The columns' widths in %, from the preset or the custom widths (an invalid custom value falls back to 2 equal).
+function columnPercents(p) {
+    const rel = p.layout === "custom" ? parseWidths(p.widths) ?? [1, 1] : COLUMN_PRESETS.find((x) => x.value === p.layout)?.widths ?? [1];
+    const total = rel.reduce((a, b) => a + b, 0);
+    return rel.map((w) => Math.round((w / total) * 10000) / 100);
+}
+// Fewer columns: the blocks of the columns that go away move to the end of the last column kept, so nothing is lost.
+function keepColumns(p, count) {
+    const lists = COLUMN_SLOTS.map((s) => (Array.isArray(p[s]) ? p[s] : []));
+    const n = Math.max(1, Math.min(MAX_COLUMNS, count));
+    const moved = lists.slice(n).flat();
+    if (!moved.length)
+        return {};
+    const out = {};
+    out[COLUMN_SLOTS[n - 1]] = [...lists[n - 1], ...moved];
+    COLUMN_SLOTS.slice(n).forEach((s) => (out[s] = []));
+    return out;
+}
+const listsOf = (p) => COLUMN_SLOTS.map((s) => (Array.isArray(p[s]) ? p[s] : []));
+const round = (w) => Math.round(w * 100) / 100;
+// Widths are kept as custom shares, so the other columns keep their size when one is added or removed.
+function withWidths(widths, lists, styles) {
+    const out = { layout: "custom", widths: widths.map(round).join(", ") };
+    COLUMN_SLOTS.forEach((s, i) => (out[s] = lists[i] ?? []));
+    out.col_styles = styles.slice(0, widths.length).some(Boolean) ? styles.slice(0, widths.length) : undefined;
+    return out;
+}
+// A new, empty column at position `at` (0 = first). It takes an equal share; the others shrink in proportion.
+function columns_insertColumn(p, at) {
+    const widths = columnPercents(p);
+    if (widths.length >= MAX_COLUMNS)
+        return null;
+    const i = Math.max(0, Math.min(at, widths.length));
+    const share = 100 / (widths.length + 1);
+    const scaled = widths.map((w) => (w * (100 - share)) / 100);
+    const lists = listsOf(p).slice(0, widths.length);
+    const styles = Array.from({ length: widths.length }, (_, k) => p.col_styles?.[k] ?? null);
+    return withWidths([...scaled.slice(0, i), share, ...scaled.slice(i)], [...lists.slice(0, i), [], ...lists.slice(i)], [...styles.slice(0, i), null, ...styles.slice(i)]);
+}
+// Removes column `at`. Its blocks move to the column before it (or after it, for the first), so nothing is lost; its
+// width goes to that same neighbour.
+function removeColumn(p, at) {
+    const widths = columnPercents(p);
+    if (widths.length <= 1 || at < 0 || at >= widths.length)
+        return null;
+    const into = at === 0 ? 1 : at - 1;
+    const lists = listsOf(p).slice(0, widths.length);
+    const merged = into < at ? [...lists[into], ...lists[at]] : [...lists[at], ...lists[into]];
+    const nextWidths = widths.map((w, k) => (k === into ? w + widths[at] : w));
+    const styles = Array.from({ length: widths.length }, (_, k) => p.col_styles?.[k] ?? null);
+    const keep = (k) => k !== at;
+    return withWidths(nextWidths.filter((_, k) => keep(k)), lists.map((l, k) => (k === into ? merged : l)).filter((_, k) => keep(k)), styles.filter((_, k) => keep(k)));
+}
+// All columns the same width, as the matching preset when there is one.
+function equalWidths(p) {
+    const n = columnPercents(p).length;
+    const preset = COLUMN_PRESETS.find((x) => x.widths.length === n && x.widths.every((w) => w === 1));
+    return preset ? { layout: preset.value, widths: "" } : { layout: "custom", widths: Array(n).fill(1).join(", ") };
+}
+// One column's look; an empty look is dropped, so the column follows the row again.
+function setColumnStyle(p, at, patch) {
+    const n = columnPercents(p).length;
+    const styles = Array.from({ length: n }, (_, k) => p.col_styles?.[k] ?? null);
+    const merged = { ...(styles[at] ?? {}), ...patch };
+    Object.keys(merged).forEach((k) => (merged[k] === undefined || merged[k] === "" ? delete merged[k] : undefined));
+    styles[at] = Object.keys(merged).length ? merged : null;
+    return { col_styles: styles.some(Boolean) ? styles : undefined };
+}
+// The props for a new row of columns below this one: the same widths, gap, lines and column looks, no blocks, so the
+// two rows line up like rows of a table.
+function rowLike(p) {
+    const { col_styles, layout, widths, gap_mm, valign, lines, word_stack } = p;
+    return {
+        ...columnsDefaults(layout),
+        widths,
+        gap_mm,
+        valign,
+        lines,
+        ...(word_stack ? { word_stack } : {}),
+        ...(col_styles ? { col_styles: structuredClone(col_styles) } : {}),
+    };
+}
+
+;// ./src/template-builder/config.tsx
+
+
+
+
+
+
+
+
+
+
+
+
+
+const COMPONENT_LABELS = {
+    Header: "Header",
+    Footer: "Footer",
+    Table: "Table",
+    Letterhead: "Letterhead",
+    Badges: "Badges",
+    Text: "Text",
+    Field: "Field",
+    Image: "Image / logo",
+    Signature: "Signature",
+    Stamp: "Stamp / seal",
+    Watermark: "Watermark",
+    MarginText: "Margin text",
+    Terms: "Terms",
+    Checkbox: "Checkbox",
+    Qr: "QR / barcode",
+    Route: "Route strip",
+    PageNo: "Page no. / date",
+    Divider: "Divider",
+    Spacer: "Spacer",
+    PageBreak: "Page break",
+    ...Object.fromEntries(Object.keys(COLUMN_TYPES).map((t) => [t, "Columns"])),
+};
+const PINNED_TYPES = ["Stamp", "Watermark", "MarginText"];
+const BAND_TYPES = ["Header", "Footer"];
+const COLUMN_TYPE_NAMES = Object.keys(COLUMN_TYPES);
+const letterheadDefaults = () => ({
+    source: "company",
+    part_id: "",
+    layout: "left",
+    logo: "field",
+    logo_key: "",
+    logo_url: "",
+    logo_mm: 18,
+    name: "Company name",
+    address: "Address",
+    tax: "",
+    phone: "",
+    show: { name: true, address: true, tax: true, phone: false },
+    height_mm: 0,
+    divider: "thin",
+});
+const onPage = (rules, page, total) => {
+    const on = rules?.print_on ?? "every";
+    if (on === "first")
+        return page === 1;
+    if (on === "not_first")
+        return page > 1;
+    if (on === "last")
+        return page === total;
+    return true;
+};
+const rootDefaults = () => ({
+    paper: "A4",
+    orientation: "portrait",
+    margin_mm: 12,
+    base_pt: 9,
+    font: "Arial",
+    min_left_mm: 0,
+    print_options: [],
+    accent: "#1f3a5f",
+    box_border: "normal",
+});
+const BORDER_PT = { thin: "0.4pt", normal: "0.6pt", thick: "1pt", none: "0" };
+// Page & theme values the blocks read through CSS variables, so the canvas, preview and outputs match.
+function themeVars(root) {
+    return { "--cms-print-accent": root.accent || "#1f3a5f", "--cms-box-border": BORDER_PT[root.box_border ?? "normal"] ?? "0.6pt" };
+}
+const rulesOnce = { print_on: "once" };
+const used = (props) => componentVariables({ type: "", props: { ...props, id: "" } });
+const editing = (p) => !!p.puck?.isEditing;
+// collapse_if_next_hidden: the space only prints when the block after it prints (no gap above a hidden section).
+function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, editing: isEditing }) {
+    const { mode, values, content = [] } = useRenderState();
+    if (collapse_if_next_hidden && mode === "values" && !isEditing && id) {
+        const at = content.findIndex((c) => c.props.id === id);
+        const next = at >= 0 ? content[at + 1] : undefined;
+        const nextRules = (next?.props.rules || {});
+        if (next && nextRules.show_when && !evaluateGroup(nextRules.show_when, values))
+            return (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, {});
+    }
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: rules, editing: isEditing, children: (0,jsx_runtime_namespaceObject.jsx)("div", { style: { height: `${height_mm}mm` } }) }));
+}
+// One component per palette tile ("1 Column", "2 Columns" …); they differ only in the layout they start with.
+function columnsComponent(type) {
+    return {
+        label: "Columns",
+        // A column holds any block except bands, page breaks and another row of columns.
+        fields: Object.fromEntries(COLUMN_SLOTS.map((s) => [s, { type: "slot", disallow: [...BAND_TYPES, ...COLUMN_TYPE_NAMES, "PageBreak"] }])),
+        defaultProps: { ...columnsDefaults(COLUMN_TYPES[type].layout), style: {}, rules: rulesOnce },
+        render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(ColumnsBlock, { ...p, id: id, editing: editing({ puck }) }),
+    };
+}
+const builderConfig = {
+    root: {
+        defaultProps: rootDefaults(),
+        // The root only renders on the builder's canvas (preview, PDF and the server use their own page renderers).
+        render: ({ children, puck: _puck, ...root }) => ((0,jsx_runtime_namespaceObject.jsx)(PageFrame, { root: root, sheets: true, children: children })),
+    },
+    components: {
+        Table: {
+            label: "Table",
+            defaultProps: tableDefaults(),
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(TableBlock, { ...p, id: id, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Columns1: columnsComponent("Columns1"),
+        Columns2: columnsComponent("Columns2"),
+        Columns3: columnsComponent("Columns3"),
+        Columns37: columnsComponent("Columns37"),
+        Header: {
+            label: "Header",
+            fields: { items: { type: "slot", disallow: BAND_TYPES } },
+            defaultProps: { items: [], divider: "none", style: {}, rules: { print_on: "every" } },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(BandBlock, { kind: "header", ...p, editing: editing({ puck }) }),
+        },
+        Footer: {
+            label: "Footer",
+            fields: { items: { type: "slot", disallow: BAND_TYPES } },
+            defaultProps: { items: [], divider: "none", style: {}, rules: { print_on: "every" } },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(BandBlock, { kind: "footer", ...p, editing: editing({ puck }) }),
+        },
+        Letterhead: {
+            label: "Letterhead",
+            defaultProps: { ...letterheadDefaults(), style: {}, rules: { print_on: "every" } },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(LetterheadBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Badges: {
+            label: "Badges",
+            defaultProps: { items: [{ label: "DG cargo", when: { key: "", op: "is_true" } }], look: "pill", style: {}, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(BadgesBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Text: {
+            label: "Text",
+            defaultProps: { text: "Text", hide_empty_lines: false, style: {}, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(TextOnCanvas, { ...p, id: id, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Field: {
+            label: "Field",
+            defaultProps: {
+                box_no: "",
+                label: "Label",
+                label_position: "left",
+                label_rules: [],
+                values: [{ key: "" }],
+                join: "comma",
+                format: "auto",
+                if_empty: "dash",
+                style: {},
+                rules: rulesOnce,
+            },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(FieldBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Image: {
+            label: "Image / logo",
+            defaultProps: { source: "url", url: "", image_key: "", width_mm: 40, style: {}, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(ImageBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Signature: {
+            label: "Signature",
+            defaultProps: { label: "Authorised Signatory", above: "", below: "", space_mm: 14, image_key: "", style: { align: "right" }, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(SignatureBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Stamp: {
+            label: "Stamp / seal",
+            defaultProps: {
+                source: "text",
+                text: "APPROVED",
+                url: "",
+                size_mm: 28,
+                right_mm: 24,
+                bottom_mm: 28,
+                rotate: -12,
+                color: "#1a5bd6",
+                style: {},
+                rules: { print_on: "last" },
+            },
+            render: ({ puck, id, ...p }) => ((0,jsx_runtime_namespaceObject.jsx)(PinnedMarker, { label: `Stamp · ${p.right_mm} mm from right, ${p.bottom_mm} mm from bottom`, rules: p.rules, editing: editing({ puck }), usedKeys: used(p) })),
+        },
+        MarginText: {
+            label: "Margin text",
+            defaultProps: {
+                text: "ORIGINAL",
+                side: "left",
+                direction: "up",
+                position: "middle",
+                offset_mm: 6,
+                inset_mm: 15,
+                size_pt: 8,
+                bold: true,
+                color: "#555555",
+                style: {},
+                rules: { print_on: "every" },
+            },
+            render: ({ puck, id, ...p }) => ((0,jsx_runtime_namespaceObject.jsx)(PinnedMarker, { label: `Margin text “${p.text}” · ${p.side}, reads ${p.direction === "up" ? "upwards" : "downwards"}, ${p.offset_mm} mm from the edge`, rules: p.rules, editing: editing({ puck }), usedKeys: used(p) })),
+        },
+        Watermark: {
+            label: "Watermark",
+            defaultProps: { text: "DRAFT", opacity: 9, size_pt: 96, rotate: -35, style: {}, rules: { print_on: "every" } },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(PinnedMarker, { label: `Watermark “${p.text}” behind every page`, rules: p.rules, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Terms: {
+            label: "Terms",
+            defaultProps: { heading: "Terms and Conditions", source: "text", text: "", text_key: "", numbered: true, style: {}, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(TermsBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Checkbox: {
+            label: "Checkbox",
+            defaultProps: { label: "Label", ticked_when: { match: "all", rules: [] }, layout: "box_first", style: {}, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(CheckboxBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Qr: {
+            label: "QR / barcode",
+            defaultProps: { kind: "qr", content: "", size_mm: 22, caption: "", style: {}, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(QrBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Route: {
+            label: "Route strip",
+            defaultProps: { stops_list: "", stop_text: "", date_text: "", wrap_after: 6, style: {}, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(RouteBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        PageNo: {
+            label: "Page no. / date",
+            defaultProps: { text: "Page {page} of {pages}", date_format: "date", style: { align: "right", size: "S" }, rules: { print_on: "every" } },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(PageNoBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Divider: {
+            label: "Divider",
+            defaultProps: { line: "solid", thickness_pt: 0.75, style: {}, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(DividerBlock, { ...p, editing: editing({ puck }), usedKeys: used(p) }),
+        },
+        Spacer: {
+            label: "Spacer",
+            defaultProps: { height_mm: 5, style: {}, rules: rulesOnce },
+            render: ({ puck, id, ...p }) => (0,jsx_runtime_namespaceObject.jsx)(SpacerBlock, { ...p, id: id, editing: editing({ puck }) }),
+        },
+        PageBreak: {
+            label: "Page break",
+            defaultProps: { style: {}, rules: rulesOnce },
+            render: ({ puck }) => editing({ puck }) ? (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-pagebreak", children: "Page break \u00B7 everything after this starts on a new page" }) : (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-pagebreak--print" }),
+        },
+    },
+};
+const STATIC_PUCK = { isEditing: false, metadata: {}, renderDropZone: () => null, dragRef: null };
+// Renders components outside Puck (page parts, the paginated preview, Test PDF / Word).
+function StaticBlock({ component }) {
+    const def = builderConfig.components[component.type];
+    if (!def)
+        return null;
+    return (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: def.render({ ...component.props, puck: STATIC_PUCK, editMode: false }) });
+}
+function PinnedLayer({ content, page, total }) {
+    const { mode, values } = useRenderState();
+    return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: content
+            .filter((c) => PINNED_TYPES.includes(c.type))
+            .filter((c) => {
+            const rules = (c.props.rules || {});
+            if (mode === "values" && !evaluateGroup(rules.show_when, values))
+                return false;
+            const on = rules.print_on ?? "once";
+            if (on === "first" || on === "once")
+                return page === 1;
+            if (on === "last")
+                return page === total;
+            if (on === "not_first")
+                return page > 1;
+            return true;
+        })
+            .map((c) => c.type === "Stamp" ? ((0,jsx_runtime_namespaceObject.jsx)(StampVisual, { ...c.props }, c.props.id)) : c.type === "MarginText" ? ((0,jsx_runtime_namespaceObject.jsx)(MarginTextVisual, { ...c.props }, c.props.id)) : ((0,jsx_runtime_namespaceObject.jsx)(WatermarkVisual, { ...c.props }, c.props.id))) }));
+}
+function PartView({ id, kind }) {
+    const { parts } = useRenderState();
+    const part = parts[kind].find((p) => p.id === id);
+    if (!part)
+        return null;
+    return ((0,jsx_runtime_namespaceObject.jsx)("div", { className: `cms-part cms-part--${kind}`, children: part.content.map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))) }));
+}
+const DIVIDER_PT = { none: "0", thin: "0.6pt", thick: "1.6pt" };
+function LetterheadBlock(p) {
+    const state = useRenderState();
+    const { mode, values, assets } = state;
+    const partId = state.letterHead || (p.source === "library" ? p.part_id || state.parts.headers[0]?.id || "" : "");
+    const divider = p.divider && p.divider !== "none" ? { borderBottom: `${DIVIDER_PT[p.divider]} solid var(--cms-print-accent)`, paddingBottom: "2mm" } : {};
+    if (partId || p.source === "library")
+        return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, children: partId ? (0,jsx_runtime_namespaceObject.jsx)(PartView, { id: partId, kind: "headers" }) : (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: "No letterhead in the library" }) }));
+    const logoSrc = p.logo === "url" ? p.logo_url : p.logo === "upload" ? assets?.[p.logo_asset_id ?? ""] ?? "" : p.logo === "field" && mode === "values" ? String(values[p.logo_key] ?? "") : "";
+    const logo = p.logo === "none" || (!logoSrc && mode === "values") ? null : logoSrc ? ((0,jsx_runtime_namespaceObject.jsx)("img", { className: "cms-lh__logo", src: logoSrc, alt: "", style: { width: `${p.logo_mm}mm` } })) : ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-image__placeholder cms-lh__logo", style: { width: `${p.logo_mm}mm`, height: `${p.logo_mm * 0.6}mm` }, children: p.logo === "field" && p.logo_key ? (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: p.logo_key }) : "Logo" }));
+    const show = p.show || letterheadDefaults().show;
+    const line = (k) => {
+        const text = p[k];
+        if (!show[k] || !text)
+            return null;
+        if (mode === "values" && /\{[^{}]+\}/.test(text) && text.match(/\{([^{}=\s]+)\}/g)?.every((t) => isEmpty(values[t.slice(1, -1)])))
+            return null;
+        return ((0,jsx_runtime_namespaceObject.jsx)("div", { className: `cms-lh__${k}`, children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: text }) }, k));
+    };
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: `cms-lh cms-lh--${p.layout}`, style: { minHeight: p.height_mm ? `${p.height_mm}mm` : undefined, ...divider }, children: [logo, (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-lh__text", children: ["name", "address", "tax", "phone"].map(line) })] }) }));
+}
+function bandBorder(kind, divider) {
+    if (!divider || divider === "none")
+        return {};
+    return kind === "header"
+        ? { borderBottom: `${DIVIDER_PT[divider]} solid var(--cms-print-accent)`, paddingBottom: "1.5mm", marginBottom: "2mm" }
+        : { borderTop: `${DIVIDER_PT[divider]} solid var(--cms-print-accent)`, paddingTop: "1.5mm", marginTop: "2mm" };
+}
+const LINE = "var(--cms-box-border, 0.6pt) solid #333";
+const OWN_CELLS = ":scope > tbody > tr > td";
+// A new Text block in a column of the row `rowId`, with its typing box open from the start (start: keys already typed).
+function openTextIn(canvas, rowId, slot, index, start) {
+    const textId = `Text-${Math.random().toString(36).slice(2, 10)}`;
+    textEditing.set({ id: textId, start, row: rowId });
+    canvas.insertIn(rowId, slot, index, "Text", { text: "", id: textId });
+}
+const within = (el, x, y) => {
+    const r = el.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+};
+// The look of one column: the row's alignment, gap and lines, then the column's own fill, padding, alignment and box.
+function columnCss(p, i, count) {
+    const gap = Math.max(0, p.gap_mm ?? 0);
+    const own = p.col_styles?.[i] ?? {};
+    const first = i === 0;
+    const last = i === count - 1;
+    const lineLeft = !first && (p.lines === "between" || p.lines === "all");
+    const pad = own.padding_mm !== undefined ? `${Math.max(0, own.padding_mm)}mm` : undefined;
+    return {
+        verticalAlign: own.valign ?? p.valign ?? "top",
+        paddingLeft: pad ?? (first ? (p.lines === "all" ? "1.5mm" : 0) : `${gap / 2}mm`),
+        paddingRight: pad ?? (last ? (p.lines === "all" ? "1.5mm" : 0) : `${gap / 2}mm`),
+        ...(pad ? { paddingTop: pad, paddingBottom: pad } : {}),
+        ...(lineLeft ? { borderLeft: LINE } : {}),
+        ...(own.border === "box" ? { border: LINE } : {}),
+        ...(own.fill ? { background: own.fill } : {}),
+    };
+}
+// A row of columns. One table row, so PDF and Word keep the columns side by side; each column holds blocks.
+// On the canvas a column can be clicked (the palette then adds there, and the bar and panel act on it), right-clicked
+// (insert / delete / widths / a row below), typed into when empty (a Text block is made), and its borders dragged.
+function ColumnsBlock(p) {
+    const widths = columnPercents(p);
+    const canvas = (0,external_react_namespaceObject.useContext)(CanvasContext);
+    const { paginated } = useRenderState();
+    const wrapRef = (0,external_react_namespaceObject.useRef)(null);
+    const tableRef = (0,external_react_namespaceObject.useRef)(null);
+    const live = p.editing && !!canvas && !paginated && !!p.id;
+    const resizable = live && widths.length > 1;
+    const focus = (0,external_react_namespaceObject.useSyncExternalStore)(columnFocus.subscribe, columnFocus.get, columnFocus.get);
+    const focused = live && focus && focus.id === p.id && focus.c < widths.length ? focus.c : null;
+    const [menu, setMenu] = (0,external_react_namespaceObject.useState)(null);
+    const closeMenu = (0,external_react_namespaceObject.useCallback)(() => setMenu(null), []);
+    const count = (0,external_react_namespaceObject.useRef)(widths.length);
+    count.current = widths.length;
+    (0,external_react_namespaceObject.useEffect)(() => {
+        const table = tableRef.current;
+        const win = table?.ownerDocument.defaultView;
+        if (!live || !table || !win || !canvas)
+            return;
+        const id = p.id;
+        const cells = () => Array.from(table.querySelectorAll(OWN_CELLS));
+        const columnAt = (x, y) => cells().findIndex((td) => within(td, x, y));
+        const empty = (c) => !cells()[c]?.querySelector("[data-puck-component]");
+        // A new Text block in an empty column, typed in at once (start: the key that was pressed, if any). Its box is
+        // asked for before the block exists, so it opens as soon as the block is drawn.
+        const typeInto = (c, start) => openTextIn(canvas, id, COLUMN_SLOTS[c], 0, start);
+        // Puck stops pointer events before they reach the page, so they are read at the window's capture phase.
+        // Presses on the bar of the selected block (it reaches over the row above), its + button, menus and the width
+        // handles are not clicks on a column.
+        const TOOLS = '[class*="ActionBar"], .cms-insert, .cms-cellmenu, [data-resize-index]';
+        const mine = (e) => !e.target?.closest?.(TOOLS);
+        const down = (e) => {
+            if (!mine(e))
+                return;
+            const c = columnAt(e.clientX, e.clientY);
+            if (c >= 0)
+                columnFocus.set({ id, c });
+        };
+        const context = (e) => {
+            const c = mine(e) ? columnAt(e.clientX, e.clientY) : -1;
+            if (c < 0)
+                return;
+            // A table inside the column keeps its own cell menu.
+            if (Array.from(cells()[c].querySelectorAll(".cms-table")).some((t) => within(t, e.clientX, e.clientY)))
+                return;
+            e.preventDefault();
+            e.stopPropagation();
+            columnFocus.set({ id, c });
+            setTimeout(() => canvas.select(id), 0);
+            setMenu({ x: e.clientX, y: e.clientY, c });
+        };
+        const dbl = (e) => {
+            const c = mine(e) ? columnAt(e.clientX, e.clientY) : -1;
+            if (c < 0 || !empty(c))
+                return;
+            e.preventDefault();
+            e.stopPropagation();
+            typeInto(c, "");
+        };
+        const key = (e) => {
+            if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1)
+                return;
+            if (e.target?.closest?.("input, textarea, select, [contenteditable='true']"))
+                return;
+            // Keys pressed after the first one, while the new block's box is still opening, are added to its text.
+            const opening = textEditing.get();
+            if (opening && opening.row === id && !opening.open) {
+                e.preventDefault();
+                e.stopPropagation();
+                textEditing.set({ ...opening, start: (opening.start ?? "") + e.key });
+                return;
+            }
+            const f = columnFocus.get();
+            if (f?.id !== id || f.c >= count.current || !empty(f.c))
+                return;
+            e.preventDefault();
+            e.stopPropagation();
+            typeInto(f.c, e.key);
+        };
+        // Keys reach the page or the builder around it, depending on where the click left the focus.
+        const docs = [table.ownerDocument, win.parent && win.parent !== win ? win.parent.document : null].filter(Boolean);
+        win.addEventListener("pointerdown", down, true);
+        win.addEventListener("contextmenu", context, true);
+        win.addEventListener("dblclick", dbl, true);
+        docs.forEach((d) => d.addEventListener("keydown", key, true));
+        return () => {
+            win.removeEventListener("pointerdown", down, true);
+            win.removeEventListener("contextmenu", context, true);
+            win.removeEventListener("dblclick", dbl, true);
+            docs.forEach((d) => d.removeEventListener("keydown", key, true));
+        };
+    }, [live, canvas, p.id]);
+    const edit = (fn, next) => {
+        canvas.editProps(p.id, (props) => fn(props));
+        if (next !== undefined)
+            columnFocus.set({ id: p.id, c: next });
+        // The click on the menu leaves the page with nothing selected; the row stays selected so its bar stays.
+        setTimeout(() => canvas.select(p.id), 0);
+    };
+    const menuItems = (c) => [
+        { label: "Insert column left", run: () => edit((x) => columns_insertColumn(x, c), c), disabled: widths.length >= MAX_COLUMNS },
+        { label: "Insert column right", run: () => edit((x) => columns_insertColumn(x, c + 1), c + 1), disabled: widths.length >= MAX_COLUMNS },
+        { label: "Delete column", run: () => edit((x) => removeColumn(x, c), Math.max(0, c - 1)), disabled: widths.length <= 1 },
+        { label: "Make columns the same width", run: () => edit(equalWidths), disabled: widths.length <= 1 },
+        {
+            label: "Add a row of columns below",
+            run: () => {
+                const type = Object.keys(COLUMN_TYPES).find((t) => COLUMN_TYPES[t].layout === p.layout) ?? "Columns2";
+                canvas.insertAfter(p.id, type, rowLike(p));
+            },
+        },
+        {
+            label: "Type text in this column",
+            // At the end of the column, below any blocks already there.
+            run: () => openTextIn(canvas, p.id, COLUMN_SLOTS[c], Number.MAX_SAFE_INTEGER, ""),
+        },
+    ];
+    const tableEl = ((0,jsx_runtime_namespaceObject.jsxs)("table", { ref: tableRef, className: "cms-cols__table", "data-word-stack": p.word_stack ? "1" : undefined, style: p.lines === "all" ? { border: LINE } : undefined, children: [(0,jsx_runtime_namespaceObject.jsx)("colgroup", { children: widths.map((w, i) => ((0,jsx_runtime_namespaceObject.jsx)("col", { style: { width: `${w}%` } }, i))) }), (0,jsx_runtime_namespaceObject.jsx)("tbody", { children: (0,jsx_runtime_namespaceObject.jsx)("tr", { children: widths.map((_, i) => {
+                        const Items = p[COLUMN_SLOTS[i]];
+                        return ((0,jsx_runtime_namespaceObject.jsx)("td", { className: `cms-cols__col${focused === i ? " cms-cols__col--focus" : ""}`, "data-cell": live ? `0:${i}` : undefined, style: columnCss(p, i, widths.length), children: typeof Items === "function" ? ((0,jsx_runtime_namespaceObject.jsx)(Items, { className: "cms-cols__zone", minEmptyHeight: 36 })) : ((Items || []).map((c) => (0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))) }, i));
+                    }) }) })] }));
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, className: `cms-cols${p.editing ? " cms-cols--editing" : ""}`, children: live ? ((0,jsx_runtime_namespaceObject.jsxs)("div", { ref: wrapRef, className: "cms-resizable", children: [resizable && ((0,jsx_runtime_namespaceObject.jsx)(ColumnResizer, { box: wrapRef, edges: () => edgesOf(wrapRef.current, Array.from(tableRef.current?.querySelectorAll(OWN_CELLS) ?? [])), onCommit: (px) => canvas.patchProps(p.id, { layout: "custom", widths: toPercents(px).join(", ") }) })), focused !== null && (0,jsx_runtime_namespaceObject.jsx)(GridLabels, { box: wrapRef, table: tableRef, cells: `${OWN_CELLS}[data-cell]`, rows: false }), tableEl, menu && tableRef.current && (0,jsx_runtime_namespaceObject.jsx)(ActionMenu, { at: menu, doc: tableRef.current.ownerDocument, items: menuItems(menu.c), onClose: closeMenu })] })) : (tableEl) }));
+}
+// A Text block on the canvas: double-click to type in it on the page (Enter for a new line, Ctrl / Cmd + Enter or
+// clicking away saves, Escape cancels). Everywhere else it is the plain Text block.
+function TextOnCanvas(p) {
+    const canvas = (0,external_react_namespaceObject.useContext)(CanvasContext);
+    const { paginated } = useRenderState();
+    const live = p.editing && !!canvas && !paginated;
+    const typing = (0,external_react_namespaceObject.useSyncExternalStore)(textEditing.subscribe, textEditing.get, textEditing.get);
+    const ref = (0,external_react_namespaceObject.useRef)(null);
+    (0,external_react_namespaceObject.useEffect)(() => (live && ref.current ? canvas.attach(ref.current) : undefined), [live, canvas]);
+    const mine = live && typing?.id === p.id ? typing : null;
+    // Once the box shows, keys go to it (until then a row of columns keeps them in `start`).
+    (0,external_react_namespaceObject.useEffect)(() => {
+        if (mine && !mine.open)
+            textEditing.set({ ...mine, open: true });
+    }, [mine]);
+    if (!live)
+        return (0,jsx_runtime_namespaceObject.jsx)(TextBlock, { ...p });
+    return ((0,jsx_runtime_namespaceObject.jsx)("div", { ref: ref, className: "cms-textlive", onClick: () => setTimeout(() => canvas.select(p.id), 0), onDoubleClick: () => textEditing.set({ id: p.id }), children: mine ? ((0,jsx_runtime_namespaceObject.jsx)(CellTyping, { text: p.text, initial: mine.start ? p.text + mine.start : undefined, multiline: true, onDone: (text) => {
+                textEditing.set(null);
+                if (text !== null)
+                    canvas.patchProps(p.id, { text });
+            } })) : ((0,jsx_runtime_namespaceObject.jsx)(TextBlock, { ...p })) }));
+}
+function BandBlock({ kind, items, divider, rules, style, editing: isEditing }) {
+    const { page } = useRenderState();
+    const label = kind === "header" ? "Header · prints at the top of every page" : "Footer · prints at the bottom of every page";
+    const Items = items;
+    return ((0,jsx_runtime_namespaceObject.jsxs)(Block, { rules: rules, style: style, editing: isEditing, className: `cms-band cms-band--${kind}${isEditing ? " cms-band--editing" : ""}`, children: [isEditing && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-band__label", children: label }), (0,jsx_runtime_namespaceObject.jsx)("div", { style: bandBorder(kind, divider), children: typeof Items === "function" ? ((0,jsx_runtime_namespaceObject.jsx)(Items, { className: "cms-band__zone", minEmptyHeight: 40 })) : ((Items || [])
+                    .filter((c) => onPage(c.props.rules, page?.number ?? 1, page?.total ?? 1))
+                    .map((c) => (0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))) })] }));
+}
+// The Header / Footer bands that print on a page, for the paginated preview and outputs.
+function Bands({ content, kind, page, total }) {
+    return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: content
+            .filter((c) => c.type === kind && onPage(c.props.rules, page, total))
+            .map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))) }));
+}
+// The canvas page. While editing it is laid out as sheets of the paper size (see canvasPages.ts), so a long design
+// shows as page 1, page 2 … with Page breaks and long tables where they will print, instead of one stretched sheet.
+function PageFrame({ root, children, sheets: asSheets = false }) {
+    const state = useRenderState();
+    const { content = [], guides } = state;
+    const { width, height } = pageSize(root);
+    const isPart = root.height_mm !== undefined;
+    const pageRef = (0,external_react_namespaceObject.useRef)(null);
+    const bodyRef = (0,external_react_namespaceObject.useRef)(null);
+    const [pages, setPages] = (0,external_react_namespaceObject.useState)({ sheets: 1, headerMm: 0, footerMm: 0 });
+    const sheets = pages.sheets;
+    const live = asSheets && !isPart;
+    const layout = () => {
+        if (!live || !pageRef.current || !bodyRef.current)
+            return;
+        const types = Object.fromEntries(content.map((c) => [c.props.id, c.type]));
+        const keep = new Set(content.filter((c) => c.props.style?.keep_together).map((c) => c.props.id));
+        const next = layoutCanvasPages({ page: pageRef.current, body: bodyRef.current, sheetHeightMm: height, marginMm: root.margin_mm, minLeftMm: root.min_left_mm, types, keepTogether: keep });
+        const round = (x) => Math.round(x * 10) / 10;
+        setPages((old) => old.sheets === next.sheets && round(old.headerMm) === round(next.headerMm) && round(old.footerMm) === round(next.footerMm) ? old : next);
+    };
+    (0,external_react_namespaceObject.useLayoutEffect)(layout);
+    (0,external_react_namespaceObject.useEffect)(() => {
+        if (!live || !bodyRef.current)
+            return;
+        // Re-lay out when blocks change size after rendering (images loading, typing, Puck's own updates).
+        let frame = 0;
+        // Next frame, not inside the callback: resizing there makes the browser report a "ResizeObserver loop" error.
+        const observer = new ResizeObserver(() => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(layout);
+        });
+        Array.from(bodyRef.current.children).forEach((c) => observer.observe(c));
+        observer.observe(bodyRef.current);
+        return () => {
+            cancelAnimationFrame(frame);
+            observer.disconnect();
+        };
+    });
+    const sheetBg = live
+        ? {
+            background: `repeating-linear-gradient(to bottom, #fff 0, #fff ${height}mm, var(--cms-sheet-gap, #dfe2e8) ${height}mm, var(--cms-sheet-gap, #dfe2e8) ${height + (/* inlined export .SHEET_GAP_MM */8)}mm)`,
+            boxShadow: "none",
+        }
+        : {};
+    return ((0,jsx_runtime_namespaceObject.jsxs)("div", { ref: pageRef, className: `cms-page${live ? " cms-page--sheets" : ""}`, style: {
+            ...sheetBg,
+            width: `${width}mm`,
+            minHeight: `${isPart ? root.height_mm : height}mm`,
+            padding: isPart ? `2mm ${root.margin_mm}mm` : `${root.margin_mm}mm`,
+            fontSize: `${root.base_pt}pt`,
+            fontFamily: root.font || undefined,
+            ...themeVars(root),
+        }, children: [live &&
+                Array.from({ length: sheets }, (_, i) => {
+                    const top = i * (height + (/* inlined export .SHEET_GAP_MM */8));
+                    return ((0,jsx_runtime_namespaceObject.jsxs)("div", { children: [i > 0 && pages.headerMm > 1 && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-reserve", style: { top: `${top + root.margin_mm}mm`, height: `${pages.headerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }, children: "Header prints here" })), i < sheets - 1 && pages.footerMm > 1 && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-reserve", style: { top: `${top + height - root.margin_mm - pages.footerMm}mm`, height: `${pages.footerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }, children: "Footer prints here" }))] }, `r${i}`));
+                }), live &&
+                Array.from({ length: sheets }, (_, i) => ((0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-sheet-label", style: { top: `${i * (height + (/* inlined export .SHEET_GAP_MM */8)) + height}mm` }, children: ["Page ", i + 1, " of ", sheets] }, i))), guides && (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-guides", style: { inset: isPart ? `2mm ${root.margin_mm}mm` : `${root.margin_mm}mm` } }), !isPart && content.some((c) => c.type === "Watermark") && (0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Watermark"), page: 1, total: 1 }), (0,jsx_runtime_namespaceObject.jsx)(RenderContext.Provider, { value: { ...state, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: (0,jsx_runtime_namespaceObject.jsx)("div", { ref: bodyRef, className: "cms-page__body", children: children }) }), !isPart && content.some((c) => c.type === "Stamp" || c.type === "MarginText") && ((0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Stamp" || c.type === "MarginText"), page: 1, total: 1 }))] }));
+}
+
+;// ./src/template-builder/pager.ts
+const WHOLE = { from: 0, to: Number.MAX_SAFE_INTEGER, continued: false, continues: false };
+const pager_annexLetter = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
+const bandCase = (index, total) => (total === 1 ? "single" : index === 0 ? "first" : index === total - 1 ? "last" : "middle");
+function planPages(input, m) {
+    const { usable, minLeft, contText, blocks } = input;
+    const h = m.height;
+    const bands = (id) => h(`bands-${id}`);
+    const indexed = blocks.map((b, index) => ({ ...b, index }));
+    const every = indexed.filter((b) => b.printOn === "every");
+    const notFirst = indexed.filter((b) => b.printOn === "not_first");
+    const last = indexed.filter((b) => b.printOn === "last");
+    const body = indexed.filter((b) => b.printOn === "once" || b.printOn === "first");
+    const sum = (list) => list.reduce((s, b) => s + h(b.id), 0);
+    // Until the content runs out, a page is the first or a middle one; the last page is checked at the end.
+    const capacity = (pageIndex) => usable - bands(pageIndex === 0 ? "first" : "middle") - sum(every) - (pageIndex > 0 ? sum(notFirst) : 0);
+    const pages = [{ items: [] }];
+    let left = capacity(0);
+    const current = () => pages[pages.length - 1];
+    const newPage = () => {
+        pages.push({ items: [] });
+        left = capacity(pages.length - 1);
+    };
+    // A block that is never split: on this page if it fits, otherwise on the next one.
+    const placeWhole = (item, height) => {
+        if (current().items.length && height > left)
+            newPage();
+        current().items.push(item);
+        left -= height;
+    };
+    const annexes = [];
+    body.forEach((b) => {
+        if (b.type === "PageBreak") {
+            newPage();
+            return;
+        }
+        if (current().items.length && minLeft && left < minLeft)
+            newPage();
+        const t = b.table;
+        // A too-wide table set to split: each column part prints in turn, the later ones from a new page.
+        const parts = t ? m.parts(b.id) : 0;
+        if (parts > 1) {
+            for (let k = 0; k < parts; k++) {
+                if (k > 0)
+                    newPage();
+                placeTable(b, undefined, 0, k);
+            }
+            return;
+        }
+        const overflows = !!t && t.annexWhenOverflowing && h(b.id) > left;
+        if (t && (t.annexed || overflows)) {
+            const letter = pager_annexLetter(annexes.length);
+            const measured = m.table(b.id);
+            const rows = measured?.rows ?? [];
+            const head = measured?.head ?? 0;
+            const note = h(`${b.id}:note`);
+            // "Keep the first items here": rows up to the first row of item number maxItems + 1, or, when the table goes
+            // to the annexure because it doesn't fit, the whole items that fit above the note.
+            const starts = rows.map((r, i) => (r.item ? i : -1)).filter((i) => i >= 0);
+            let cut = -1;
+            if (t.keepFirst && overflows) {
+                let room = left - head - note;
+                let fit = 0;
+                rows.forEach((r, i) => {
+                    room -= r.h;
+                    if (room >= 0)
+                        fit = i + 1;
+                });
+                cut = [...starts].reverse().find((s) => s > 0 && s <= fit) ?? -1;
+            }
+            else if (t.keepFirst)
+                cut = starts[Math.max(0, t.maxItems ?? 0)] ?? -1;
+            if (cut > 0) {
+                const height = head + rows.slice(0, cut).reduce((s, r) => s + r.h, 0) + note;
+                annexes.push({ b, letter, from: cut });
+                placeWhole({ index: b.index, slice: { from: 0, to: cut, continued: false, continues: false, annex: { letter, role: "in_place" } } }, height);
+                return;
+            }
+            annexes.push({ b, letter, from: 0 });
+            placeWhole({ index: b.index, slice: { ...WHOLE, annex: { letter, role: "note" } } }, note);
+            return;
+        }
+        if (!t) {
+            placeWhole({ index: b.index }, h(b.id));
+            return;
+        }
+        placeTable(b);
+    });
+    const lastIndex = pages.length - 1;
+    const lastBands = bands(bandCase(lastIndex, pages.length + (annexes.length ? 1 : 0))) - bands(lastIndex === 0 ? "first" : "middle");
+    if (sum(last) + Math.max(0, lastBands) > left + 0.5)
+        newPage();
+    const bodyEnd = pages.length - 1;
+    // Each annexure starts on a new page after the document, with its heading, and runs on like any long table.
+    annexes.forEach(({ b, letter, from }) => {
+        newPage();
+        placeTable(b, letter, from);
+    });
+    return { pages, bodyEnd };
+    // Places a table, split between rows across pages. annexLetterOf: as an annexure (its own measured box);
+    // chunk: one column part of a too-wide table.
+    function placeTable(b, annexLetterOf, startRow = 0, chunk) {
+        const key = chunk !== undefined ? `${b.id}#${chunk}` : annexLetterOf ? `${b.id}:annex` : b.id;
+        const full = h(key);
+        const t = b.table;
+        const measured = m.table(key);
+        const rows = measured?.rows ?? [];
+        const maxFirst = !annexLetterOf && t.maxFirstPage && t.maxFirstPage > 0 && rows.length > t.maxFirstPage ? t.maxFirstPage : 0;
+        const annex = (first) => ({
+            ...(annexLetterOf ? { annex: { letter: annexLetterOf, role: "annex", first } } : {}),
+            ...(chunk !== undefined ? { chunk } : {}),
+        });
+        const whole = () => (annexLetterOf || chunk !== undefined ? { index: b.index, slice: { ...WHOLE, ...annex(true) } } : { index: b.index });
+        if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1)))) {
+            current().items.push(whole());
+            left -= full;
+            return;
+        }
+        if (!rows.length || t.keepTogether) {
+            if (current().items.length)
+                newPage();
+            current().items.push(whole());
+            left -= full;
+            return;
+        }
+        const head = measured?.head ?? 0;
+        const heights = rows.map((r) => r.h);
+        // A group heading, or an item with sub-items merged beside it, never ends a page.
+        const isGroup = rows.map((r) => !!(r.group || r.keep));
+        // Group headings do not count towards "most rows on the first page".
+        const isHeading = rows.map((r) => !!r.group);
+        const extra = full - head - heights.reduce((s, x) => s + x, 0);
+        const cont = t.repeating ? contText : 0;
+        const keepN = Math.max(1, Math.floor(t.keepRows ?? 1));
+        let from = startRow;
+        while (from < heights.length) {
+            const continued = from > 0;
+            let room = left - extra - (continued && t.repeatHeader ? head : continued ? 0 : head) - (continued ? cont : 0);
+            let to = from;
+            let counted = 0;
+            while (to < heights.length && (continued || !maxFirst || counted < maxFirst || isHeading[to]) && heights[to] <= room - (to + 1 < heights.length ? cont : 0)) {
+                if (!isHeading[to])
+                    counted++;
+                room -= heights[to];
+                to++;
+            }
+            // A group heading never ends a page: it moves to the next page with its first row.
+            while (to < heights.length && to - 1 >= from && isGroup[to - 1]) {
+                to--;
+                room += heights[to];
+            }
+            // "Keep at least N rows together": too few rows at the bottom of a page move on with the rest, and too few
+            // left for the next page pull rows over from this one.
+            if (keepN > 1 && to < heights.length && to > from) {
+                if (to - from < keepN) {
+                    if (current().items.length)
+                        to = from;
+                }
+                else if (heights.length - to < keepN) {
+                    const back = Math.max(from + keepN, heights.length - keepN);
+                    while (to > back) {
+                        to--;
+                        room += heights[to];
+                    }
+                }
+            }
+            if (to === from) {
+                if (current().items.length) {
+                    newPage();
+                    continue;
+                }
+                to = from + 1;
+            }
+            current().items.push({ index: b.index, slice: { from, to, continued, continues: to < heights.length, ...annex(from === startRow) } });
+            if (to < heights.length)
+                newPage();
+            else
+                left = room;
+            from = to;
+        }
+    }
+}
+
+;// ./src/template-builder/paginate.tsx
+/* unused harmony import specifier */ var paginate_jsxs;
+/* unused harmony import specifier */ var paginate_jsx;
+/* unused harmony import specifier */ var paginate_useRef;
+/* unused harmony import specifier */ var useLayoutEffect;
+/* unused harmony import specifier */ var paginate_useEffect;
+/* unused harmony import specifier */ var paginate_useState;
+/* unused harmony import specifier */ var paginate_useMemo;
+/* unused harmony import specifier */ var paginate_pageSize;
+/* unused harmony import specifier */ var paginate_themeVars;
+/* unused harmony import specifier */ var paginate_Bands;
+/* unused harmony import specifier */ var paginate_StaticBlock;
+/* unused harmony import specifier */ var paginate_useRenderState;
+/* unused harmony import specifier */ var paginate_RenderContext;
+/* unused harmony import specifier */ var paginate_tableChunks;
+/* unused harmony import specifier */ var paginate_annexed;
+/* unused harmony import specifier */ var paginate_annexWhenOverflowing;
+/* unused harmony import specifier */ var paginate_isRepeating;
+/* unused harmony import specifier */ var paginate_planPages;
+
+
+
+
+
+
+const paginate_PX_PER_MM = (/* unused pure expression or super */ null && (96 / 25.4));
+const CONT_TEXT_MM = 5;
+const toPagePlan = (plan) => ({
+    bodyEnd: plan.bodyEnd,
+    pages: plan.pages.map((page) => ({ items: page.items.map((p) => (p.slice ? { id: String(p.c.props.id), slice: p.slice } : { id: String(p.c.props.id) })) })),
+});
+// Back to blocks; items whose block is no longer in the design are left out.
+function fromPagePlan(plan, content) {
+    const byId = new Map(content.map((c) => [String(c.props.id), c]));
+    return {
+        bodyEnd: plan.bodyEnd,
+        pages: plan.pages.map((page) => ({
+            items: page.items.flatMap((it) => {
+                const c = byId.get(it.id);
+                return c ? [it.slice ? { c, slice: it.slice } : { c }] : [];
+            }),
+        })),
+    };
+}
+const ANNEX_SLICE = { from: 0, to: Number.MAX_SAFE_INTEGER, continued: false, continues: false };
+const printOn = (c) => (c.props.rules || {}).print_on ?? "once";
+const placedByPager = (c) => PINNED_TYPES.includes(c.type) || BAND_TYPES.includes(c.type);
+// Bands can differ on the first and last page (e.g. a letterhead on page 1 only), so each case is measured.
+const BAND_CASES = (/* unused pure expression or super */ null && ([
+    { id: "first", page: 1, total: 2 },
+    { id: "middle", page: 2, total: 3 },
+    { id: "last", page: 2, total: 2 },
+    { id: "single", page: 1, total: 1 },
+]));
+function Measure({ content, root, onMeasured, onReflow, }) {
+    const ref = paginate_useRef(null);
+    const state = paginate_useRenderState();
+    const { width } = paginate_pageSize(root);
+    const measureState = { ...state, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt };
+    useLayoutEffect(() => {
+        if (ref.current)
+            onMeasured(ref.current);
+    });
+    paginate_useEffect(() => {
+        const el = ref.current;
+        if (!el)
+            return;
+        let live = true;
+        const reflow = () => live && onReflow();
+        const pending = Array.from(el.querySelectorAll("img")).filter((img) => !img.complete);
+        pending.forEach((img) => {
+            img.addEventListener("load", reflow, { once: true });
+            img.addEventListener("error", reflow, { once: true });
+        });
+        const fonts = el.ownerDocument.fonts;
+        if (fonts && fonts.status !== "loaded")
+            void fonts.ready.then(reflow);
+        return () => {
+            live = false;
+            pending.forEach((img) => {
+                img.removeEventListener("load", reflow);
+                img.removeEventListener("error", reflow);
+            });
+        };
+    });
+    return (paginate_jsxs("div", { ref: ref, className: "cms-measure", "aria-hidden": "true", style: { width: `${width - root.margin_mm * 2}mm`, fontSize: `${root.base_pt}pt`, fontFamily: root.font || undefined, ...paginate_themeVars(root) }, children: [BAND_CASES.map((b) => (paginate_jsx(paginate_RenderContext.Provider, { value: { ...state, page: { number: b.page, total: b.total } }, children: paginate_jsxs("div", { "data-m": `bands-${b.id}`, children: [paginate_jsx(paginate_Bands, { content: content, kind: "Header", page: b.page, total: b.total }), paginate_jsx(paginate_Bands, { content: content, kind: "Footer", page: b.page, total: b.total })] }) }, b.id))), content.map((c) => {
+                const tp = c.type === "Table" ? c.props : null;
+                const chunks = tp ? paginate_tableChunks(tp, measureState).length : 1;
+                if (tp && chunks > 1)
+                    // A too-wide table that splits: each column part is measured on its own.
+                    return (paginate_jsx("div", { children: Array.from({ length: chunks }, (_, k) => (paginate_jsx("div", { "data-m": `${c.props.id}#${k}`, children: paginate_jsx(Item, { placed: { c, slice: { ...ANNEX_SLICE, chunk: k } } }) }, k))) }, c.props.id));
+                if (!tp || !(paginate_annexed(tp, state) || paginate_annexWhenOverflowing(tp, state)))
+                    return (paginate_jsx("div", { "data-m": c.props.id, children: paginate_jsx(paginate_StaticBlock, { component: c }) }, c.props.id));
+                // A table that may go to an annexure: as it prints in place, as the annexure, and as the note.
+                return (paginate_jsxs("div", { children: [paginate_jsx("div", { "data-m": c.props.id, children: paginate_jsx(paginate_StaticBlock, { component: c }) }), paginate_jsx("div", { "data-m": `${c.props.id}:annex`, children: paginate_jsx(Item, { placed: { c, slice: { ...ANNEX_SLICE, annex: { letter: "A", role: "annex", first: true } } } }) }), paginate_jsx("div", { "data-m": `${c.props.id}:note`, children: paginate_jsx(Item, { placed: { c, slice: { ...ANNEX_SLICE, annex: { letter: "A", role: "note" } } } }) })] }, c.props.id));
+            })] }));
+}
+// Reads the measuring box: block heights, the rows of each table, and how many column parts a too-wide table has.
+function domMeasures(el) {
+    const box = (key) => el.querySelector(`[data-m="${key}"]`);
+    return {
+        height: (key) => box(key)?.getBoundingClientRect().height ?? 0,
+        parts: (id) => el.querySelectorAll(`[data-m^="${id}#"]`).length,
+        table: (key) => {
+            const b = box(key);
+            if (!b)
+                return null;
+            const rows = Array.from(b.querySelectorAll("tbody > tr[data-row]")).map((r) => ({
+                h: r.getBoundingClientRect().height,
+                item: r.dataset.item === "1",
+                keep: r.dataset.keep === "1",
+                group: r.classList.contains("cms-table__group"),
+            }));
+            return { head: b.querySelector("thead")?.getBoundingClientRect().height ?? 0, rows };
+        },
+    };
+}
+function makePlan(el, content, root, state) {
+    const { height } = paginate_pageSize(root);
+    const flow = content.filter((c) => !placedByPager(c));
+    const blocks = flow.map((c) => {
+        const tp = c.type === "Table" ? c.props : null;
+        return {
+            id: String(c.props.id),
+            type: c.type,
+            printOn: printOn(c),
+            ...(tp
+                ? {
+                    table: {
+                        annexed: paginate_annexed(tp, state),
+                        annexWhenOverflowing: paginate_annexWhenOverflowing(tp, state),
+                        keepFirst: tp.annexure?.keep_first,
+                        maxItems: tp.annexure?.max_items,
+                        maxFirstPage: tp.max_first_page,
+                        keepTogether: tp.style?.keep_together,
+                        repeatHeader: tp.repeat_header,
+                        repeating: paginate_isRepeating(tp),
+                        keepRows: tp.keep_rows,
+                    },
+                }
+                : {}),
+        };
+    });
+    const plan = paginate_planPages({ usable: (height - root.margin_mm * 2) * paginate_PX_PER_MM, minLeft: (root.min_left_mm || 0) * paginate_PX_PER_MM, contText: CONT_TEXT_MM * paginate_PX_PER_MM, blocks }, domMeasures(el));
+    return { bodyEnd: plan.bodyEnd, pages: plan.pages.map((p) => ({ items: p.items.map((it) => (it.slice ? { c: flow[it.index], slice: it.slice } : { c: flow[it.index] })) })) };
+}
+function Item({ placed }) {
+    const state = useRenderState();
+    if (!placed.slice)
+        return (0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: placed.c });
+    return ((0,jsx_runtime_namespaceObject.jsx)(RenderContext.Provider, { value: { ...state, slices: { ...state.slices, [placed.c.props.id]: placed.slice } }, children: (0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: placed.c }) }));
+}
+function PagedView({ content, root, onReady, onPlan, requestId = 0, }) {
+    const state = paginate_useRenderState();
+    const [plan, setPlan] = paginate_useState(null);
+    // Bumped when images or fonts in the measuring box finish loading: their sizes change the plan.
+    const [reflows, setReflows] = paginate_useState(0);
+    const signature = paginate_useMemo(() => JSON.stringify(content) + JSON.stringify(root) + reflows, [content, root, reflows]);
+    const measured = paginate_useRef("");
+    const stateRef = paginate_useRef(state);
+    if (stateRef.current !== state) {
+        stateRef.current = state;
+        measured.current = "";
+    }
+    const onMeasured = (el) => {
+        if (measured.current === signature)
+            return;
+        measured.current = signature;
+        const next = makePlan(el, content, root, stateRef.current);
+        setPlan(next);
+        onPlan?.(toPagePlan(next));
+    };
+    const pagesRef = paginate_useRef(null);
+    useLayoutEffect(() => {
+        if (plan && pagesRef.current && onReady)
+            onReady(pagesRef.current);
+    }, [plan, requestId]);
+    const { width } = paginate_pageSize(root);
+    return (paginate_jsxs("div", { className: "cms-pages", ref: pagesRef, children: [paginate_jsx(paginate_RenderContext.Provider, { value: { ...state, paginated: true, page: { number: 1, total: 1 }, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: paginate_jsx(Measure, { content: content, root: root, onMeasured: onMeasured, onReflow: () => setReflows((n) => n + 1) }) }), plan && paginate_jsx(PlanPages, { content: content, root: root, plan: plan })] }));
+}
+// The pages of a plan: bands, "every page" blocks and the planned items of each page.
+function PlanPages({ content, root, plan }) {
+    const state = useRenderState();
+    const { width, height } = pageSize(root);
+    const every = content.filter((c) => printOn(c) === "every" && !placedByPager(c));
+    const notFirst = content.filter((c) => printOn(c) === "not_first" && !placedByPager(c));
+    const last = content.filter((c) => printOn(c) === "last" && !placedByPager(c));
+    const total = plan.pages.length;
+    return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: plan.pages.map((page, i) => ((0,jsx_runtime_namespaceObject.jsx)(RenderContext.Provider, { value: { ...state, paginated: true, page: { number: i + 1, total }, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-page cms-page--paged", style: { width: `${width}mm`, height: `${height}mm`, padding: `${root.margin_mm}mm`, fontSize: `${root.base_pt}pt`, fontFamily: root.font || undefined, ...themeVars(root) }, children: [(0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Watermark"), page: i + 1, total: total }), (0,jsx_runtime_namespaceObject.jsx)(Bands, { content: content, kind: "Header", page: i + 1, total: total }), every.map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), i > 0 &&
+                        notFirst.map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-page__body", children: page.items.map((placed, j) => ((0,jsx_runtime_namespaceObject.jsx)(Item, { placed: placed }, `${placed.c.props.id}-${j}`))) }), i === (plan.bodyEnd ?? total - 1) &&
+                        last.map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-page__foot", children: (0,jsx_runtime_namespaceObject.jsx)(Bands, { content: content, kind: "Footer", page: i + 1, total: total }) }), (0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Stamp" || c.type === "MarginText"), page: i + 1, total: total })] }) }, i))) }));
+}
+
+;// ./src/template-builder/assets.ts
+// Images a tenant uploads for its templates (logos, stamps). The design stores only the asset id; the host stores the
+// file (Stage 1: the browser; Stage 2: docgen's cms_assets).
+const IMAGE_TYPES = (/* unused pure expression or super */ null && (["image/png", "image/jpeg", "image/svg+xml"]));
+const MAX_IMAGE_BYTES = (/* unused pure expression or super */ null && (2 * 1024 * 1024));
+// An error to show, or null when the file can be uploaded.
+function assets_checkImageFile(file, maxBytes = MAX_IMAGE_BYTES) {
+    if (!IMAGE_TYPES.includes(file.type))
+        return "Use a PNG, JPG or SVG image.";
+    if (file.size > maxBytes)
+        return `The image is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit is ${(maxBytes / 1024 / 1024).toFixed(0)} MB.`;
+    return null;
+}
+// Every uploaded image a design uses, at any depth (bands, columns), each once.
+function assetsUsed(design) {
+    const ids = new Set();
+    const walk = (n) => {
+        if (Array.isArray(n))
+            n.forEach(walk);
+        else if (n && typeof n === "object") {
+            Object.entries(n).forEach(([k, v]) => {
+                if ((k === "asset_id" || k === "logo_asset_id") && typeof v === "string" && v)
+                    ids.add(v);
+                else
+                    walk(v);
+            });
+        }
+    };
+    walk(design);
+    return [...ids].sort();
+}
+
+;// ./src/template-builder/server.ts
+// Server entry (Node, no DOM): renders a saved design with a record's values to HTML, for docgen-render to print
+// with Chrome. It uses the same blocks as the builder, so the output matches the builder's preview.
+//
+// Pages: the builder's preview measures pages in the browser. Without a browser this returns one flowing document with
+// @page size and margins; Chrome breaks the pages, the table header row repeats on each page, and Header / Footer
+// print once (top and bottom). For exact pages (repeating bands, carried totals, annexure pages) pass `plan`: the page
+// plan a browser measured for the same design and values (CmsTemplatePreview's onPlan). Each planned page is then
+// printed as one sheet.
+
+
+
+
+
+
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function defaultCss() {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const fs = (external_fs_namespaceFn());
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const path = (external_path_namespaceFn());
+        return fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+    }
+    catch {
+        return "";
+    }
+}
+// Designs saved with older table formats (merged cells) are converted first.
+function migrateDesign(design) {
+    return { ...design, content: normalizeDesign(design.content) };
+}
+function renderHtml(design, values, options = {}) {
+    const { content: data } = migrateDesign(design);
+    const root = { ...rootDefaults(), ...data.root?.props };
+    const content = (data.content || []);
+    const index = buildIndex(options.variables ?? [], [], root.print_options);
+    const opts = { ...optionDefaults(root.print_options), ...options.printOptions };
+    // Print options as option.<id>; a record picker prints only the items picked, as in the builder's preview.
+    const withOptions = applyPrintOptions(values, root.print_options ?? [], opts);
+    const { width, height } = pageSize(root);
+    const state = {
+        mode: "values",
+        values: withOptions,
+        index,
+        invalid: [],
+        user: options.user,
+        parts: options.pageParts ?? EMPTY_PARTS,
+        assets: Object.fromEntries((options.assets ?? []).map((a) => [a.id, a.url])),
+        content,
+        page: { number: 1, total: 1 },
+        printable_mm: width - root.margin_mm * 2,
+        base_pt: root.base_pt,
+    };
+    const printOn = (c) => (c.props.rules || {}).print_on ?? "once";
+    const flow = content.filter((c) => !BAND_TYPES.includes(c.type) && !PINNED_TYPES.includes(c.type));
+    // "Every page" and "page 2 onwards" blocks print once here; "last page" blocks print at the end.
+    const body = flow.filter((c) => printOn(c) !== "last" && printOn(c) !== "not_first");
+    const last = flow.filter((c) => printOn(c) === "last");
+    const page = (0,external_react_namespaceObject.createElement)("div", {
+        className: "cms-page cms-page--server",
+        style: { width: `${width - root.margin_mm * 2}mm`, position: "relative", fontSize: `${root.base_pt}pt`, fontFamily: root.font || undefined, ...themeVars(root) },
+    }, (0,external_react_namespaceObject.createElement)(PinnedLayer, { content: content.filter((c) => PINNED_TYPES.includes(c.type)), page: 1, total: 1 }), (0,external_react_namespaceObject.createElement)(Bands, { content, kind: "Header", page: 1, total: 1 }), (0,external_react_namespaceObject.createElement)("div", { className: "cms-page__body" }, ...body.map((c) => (0,external_react_namespaceObject.createElement)(StaticBlock, { key: c.props.id, component: c }))), ...last.map((c) => (0,external_react_namespaceObject.createElement)(StaticBlock, { key: c.props.id, component: c })), (0,external_react_namespaceObject.createElement)("div", { className: "cms-page__foot" }, (0,external_react_namespaceObject.createElement)(Bands, { content, kind: "Footer", page: 1, total: 1 })));
+    const planned = options.plan?.pages?.length ? fromPagePlan(options.plan, content) : null;
+    const tree = planned
+        ? (0,external_react_namespaceObject.createElement)("div", { className: "cms-pages cms-pages--server" }, (0,external_react_namespaceObject.createElement)(PlanPages, { content, root, plan: planned }))
+        : (0,external_react_namespaceObject.createElement)(external_react_namespaceObject.Fragment, null, page);
+    // The page setup travels with the markup (a data attribute, not a script) for the Word script (docx-page.js).
+    const setup = JSON.stringify({ paper: root.paper, orientation: root.orientation, margin_mm: root.margin_mm, font: root.font, base_pt: root.base_pt });
+    const markup = (0,server_namespaceObject.renderToStaticMarkup)((0,external_react_namespaceObject.createElement)("div", { className: "cms-doc", "data-cms-page": setup }, (0,external_react_namespaceObject.createElement)(RenderContext.Provider, { value: state }, tree)));
+    if (options.fragment)
+        return markup;
+    const css = options.css ?? defaultCss();
+    const pageCss = planned
+        ? `@page{size:${width}mm ${height}mm;margin:0}` +
+            `html,body{margin:0;padding:0}.cms-pages--server{display:block;padding:0;gap:0;background:none}` +
+            `.cms-pages--server>.cms-page{box-shadow:none;margin:0;break-after:page;overflow:hidden;box-sizing:border-box}` +
+            `.cms-pages--server>.cms-page:last-child{break-after:auto}`
+        : `@page{size:${width}mm ${height}mm;margin:${root.margin_mm}mm}` +
+            `html,body{margin:0;padding:0}.cms-page--server{box-shadow:none;margin:0;padding:0;min-height:0}` +
+            `thead{display:table-header-group}tr{break-inside:avoid}`;
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(options.title ?? "Document")}</title><style>${css}\n${pageCss}</style></head><body>${markup}</body></html>`;
+}
+
+
+// The rule evaluator and value formatting the builder uses, for a service that decides visibility before rendering.
+
+
+// The component types and the props a new block of each type starts with (for tests and for building designs).
+const COMPONENT_TYPES = Object.keys(builderConfig.components);
+function componentDefaults(type) {
+    const c = builderConfig.components[type];
+    return JSON.parse(JSON.stringify(c?.defaultProps ?? {}));
+}
+
+
+
+})();
+
+module.exports = __webpack_exports__;
+/******/ })()
+;
