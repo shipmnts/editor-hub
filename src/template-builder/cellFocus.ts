@@ -32,3 +32,7 @@ export const columnFocus = store<ColumnFocus>((a, b) => a?.id === b?.id && a?.c 
 // pressed until the box is open are kept in `start` (row: the row of columns typed into; open: the box is showing).
 export type TextEditing = { id: string; start?: string; row?: string; open?: boolean } | null;
 export const textEditing = store<TextEditing>((a, b) => a?.id === b?.id && a?.start === b?.start && a?.row === b?.row && a?.open === b?.open, null);
+
+// How many sheets the editing canvas shows (canvasPages.ts), for the toolbar's page count: a page that runs long fills
+// more than one sheet.
+export const canvasSheets = store<number>((a, b) => a === b, 1);

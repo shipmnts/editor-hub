@@ -1,8 +1,10 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { onDesignPage, PAGE_BREAK, pageLists, pageNumbers, sheetLabel } from "./pages";
+import { canvasSheets } from "./cellFocus";
 import { ActionMenu, ColumnResizer, edgesOf, GridLabels, type MenuItem } from "./canvasTools";
 import { columnFocus, textEditing } from "./cellFocus";
 import { toPercents } from "./grid";
-import { layoutCanvasPages, SHEET_GAP_MM } from "./canvasPages";
+import { layoutCanvasPages, SHEET_GAP_MM, type CanvasPages } from "./canvasPages";
 import { PAPER_MM, pageSize, type Paper } from "./paper";
 import type { Config } from "@puckeditor/core";
 import {
@@ -142,7 +144,8 @@ export const letterheadDefaults = (): Omit<LetterheadProps, "rules" | "style"> =
   divider: "thin",
 });
 
-const onPage = (rules: Rules | undefined, page: number, total: number) => {
+const onPage = (rules: Rules | undefined, page: number, total: number, designPage?: number) => {
+  if (designPage !== undefined && !onDesignPage(rules, designPage)) return false;
   const on = rules?.print_on ?? "every";
   if (on === "first") return page === 1;
   if (on === "not_first") return page > 1;
@@ -389,11 +392,18 @@ export const builderConfig: Config<{
     PageBreak: {
       label: "Page break",
       defaultProps: { style: {}, rules: rulesOnce },
-      render: ({ puck }) =>
-        editing({ puck }) ? <div className="cms-pagebreak">Page break · everything after this starts on a new page</div> : <div className="cms-pagebreak--print" />,
+      render: ({ puck, id }) => (editing({ puck }) ? <PageBreakMarker id={id} /> : <div className="cms-pagebreak--print" />),
     },
   },
 };
+
+// On the canvas a Page break sits at the top of the sheet it opens and names the page it starts.
+function PageBreakMarker({ id }: { id: string }) {
+  const { content = [] } = useRenderState();
+  const i = content.findIndex((c) => c.type === PAGE_BREAK && c.props.id === id);
+  const page = i < 0 ? null : pageNumbers(content)[i];
+  return <div className="cms-pagebreak">{page ? `Page ${page} starts here · drop blocks below this line` : "Page break · everything after this starts on a new page"}</div>;
+}
 
 const STATIC_PUCK = { isEditing: false, metadata: {}, renderDropZone: () => null, dragRef: null };
 
@@ -732,7 +742,12 @@ function TextOnCanvas(p: TextProps & { id: string; editing: boolean; usedKeys: s
 
 function BandBlock({ kind, items, divider, rules, style, editing: isEditing }: BandProps & { kind: "header" | "footer"; editing: boolean }) {
   const { page } = useRenderState();
-  const label = kind === "header" ? "Header · prints at the top of every page" : "Footer · prints at the bottom of every page";
+  const which = !rules?.pages
+    ? "every page"
+    : rules.pages.length
+      ? `page${rules.pages.length > 1 ? "s" : ""} ${rules.pages.join(", ")} only`
+      : "no page";
+  const label = kind === "header" ? `Header · prints at the top of ${which}` : `Footer · prints at the bottom of ${which}`;
   const Items = items as unknown as SlotRender | CmsComponentData[];
   return (
     <Block rules={rules} style={style} editing={isEditing} className={`cms-band cms-band--${kind}${isEditing ? " cms-band--editing" : ""}`}>
@@ -742,7 +757,7 @@ function BandBlock({ kind, items, divider, rules, style, editing: isEditing }: B
           <Items className="cms-band__zone" minEmptyHeight={40} />
         ) : (
           (Items || [])
-            .filter((c) => onPage(c.props.rules as Rules | undefined, page?.number ?? 1, page?.total ?? 1))
+            .filter((c) => onPage(c.props.rules as Rules | undefined, page?.number ?? 1, page?.total ?? 1, page?.design))
             .map((c) => <StaticBlock key={c.props.id} component={c} />)
         )}
       </div>
@@ -751,11 +766,12 @@ function BandBlock({ kind, items, divider, rules, style, editing: isEditing }: B
 }
 
 // The Header / Footer bands that print on a page, for the paginated preview and outputs.
-export function Bands({ content, kind, page, total }: { content: CmsComponentData[]; kind: "Header" | "Footer"; page: number; total: number }) {
+// designPage: the user's page (pages.ts) a printed page belongs to, for bands limited to some pages.
+export function Bands({ content, kind, page, total, designPage }: { content: CmsComponentData[]; kind: "Header" | "Footer"; page: number; total: number; designPage?: number }) {
   return (
     <>
       {content
-        .filter((c) => c.type === kind && onPage(c.props.rules as Rules | undefined, page, total))
+        .filter((c) => c.type === kind && onPage(c.props.rules as Rules | undefined, page, total, designPage))
         .map((c) => (
           <StaticBlock key={c.props.id} component={c} />
         ))}
@@ -772,18 +788,18 @@ export function PageFrame({ root, children, sheets: asSheets = false }: { root: 
   const isPart = root.height_mm !== undefined;
   const pageRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState({ sheets: 1, headerMm: 0, footerMm: 0 });
+  const [pages, setPages] = useState<CanvasPages>({ sheets: 1, bands: [], sheetPages: [1] });
   const sheets = pages.sheets;
   const live = asSheets && !isPart;
   const layout = () => {
     if (!live || !pageRef.current || !bodyRef.current) return;
     const types = Object.fromEntries(content.map((c) => [c.props.id, c.type]));
     const keep = new Set(content.filter((c) => (c.props.style as BlockStyle | undefined)?.keep_together).map((c) => c.props.id));
-    const next = layoutCanvasPages({ page: pageRef.current, body: bodyRef.current, sheetHeightMm: height, marginMm: root.margin_mm, minLeftMm: root.min_left_mm, types, keepTogether: keep });
-    const round = (x: number) => Math.round(x * 10) / 10;
-    setPages((old) =>
-      old.sheets === next.sheets && round(old.headerMm) === round(next.headerMm) && round(old.footerMm) === round(next.footerMm) ? old : next
-    );
+    const bandPages = pageLists(content);
+    const next = layoutCanvasPages({ page: pageRef.current, body: bodyRef.current, sheetHeightMm: height, marginMm: root.margin_mm, minLeftMm: root.min_left_mm, types, keepTogether: keep, bandPages });
+    const key = (p: CanvasPages) => JSON.stringify([p.sheets, p.sheetPages, p.bands.map((b) => [Math.round(b.headerMm * 10), Math.round(b.footerMm * 10)])]);
+    setPages((old) => (key(old) === key(next) ? old : next));
+    canvasSheets.set(next.sheets);
   };
   useLayoutEffect(layout);
   useEffect(() => {
@@ -791,15 +807,32 @@ export function PageFrame({ root, children, sheets: asSheets = false }: { root: 
     // Re-lay out when blocks change size after rendering (images loading, typing, Puck's own updates).
     let frame = 0;
     // Next frame, not inside the callback: resizing there makes the browser report a "ResizeObserver loop" error.
-    const observer = new ResizeObserver(() => {
+    const schedule = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(layout);
+    };
+    const observer = new ResizeObserver(schedule);
+    const body = bodyRef.current;
+    // The blocks themselves, not only the drop zone: the layout stretches the zone to the last sheet, so a block added,
+    // removed or grown on an earlier sheet does not change the zone's size.
+    const watch = () => {
+      observer.disconnect();
+      observer.observe(body);
+      Array.from(body.children).forEach((zone) => {
+        observer.observe(zone);
+        Array.from(zone.children).forEach((block) => observer.observe(block));
+      });
+    };
+    watch();
+    const added = new MutationObserver(() => {
+      watch();
+      schedule();
     });
-    Array.from(bodyRef.current.children).forEach((c) => observer.observe(c));
-    observer.observe(bodyRef.current);
+    Array.from(body.children).forEach((zone) => added.observe(zone, { childList: true }));
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      added.disconnect();
     };
   });
   const sheetBg = live
@@ -825,15 +858,16 @@ export function PageFrame({ root, children, sheets: asSheets = false }: { root: 
       {live &&
         Array.from({ length: sheets }, (_, i) => {
           const top = i * (height + SHEET_GAP_MM);
+          const { headerMm = 0, footerMm = 0 } = pages.bands[i] || {};
           return (
             <div key={`r${i}`}>
-              {i > 0 && pages.headerMm > 1 && (
-                <div className="cms-sheet-reserve" style={{ top: `${top + root.margin_mm}mm`, height: `${pages.headerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }}>
+              {i > 0 && headerMm > 1 && (
+                <div className="cms-sheet-reserve" style={{ top: `${top + root.margin_mm}mm`, height: `${headerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }}>
                   Header prints here
                 </div>
               )}
-              {i < sheets - 1 && pages.footerMm > 1 && (
-                <div className="cms-sheet-reserve" style={{ top: `${top + height - root.margin_mm - pages.footerMm}mm`, height: `${pages.footerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }}>
+              {footerMm > 1 && (
+                <div className="cms-sheet-reserve" style={{ top: `${top + height - root.margin_mm - footerMm}mm`, height: `${footerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }}>
                   Footer prints here
                 </div>
               )}
@@ -843,7 +877,7 @@ export function PageFrame({ root, children, sheets: asSheets = false }: { root: 
       {live &&
         Array.from({ length: sheets }, (_, i) => (
           <div key={i} className="cms-sheet-label" style={{ top: `${i * (height + SHEET_GAP_MM) + height}mm` }}>
-            Page {i + 1} of {sheets}
+            {sheetLabel(pages.sheetPages, i)}
           </div>
         ))}
       {guides && <div className="cms-guides" style={{ inset: isPart ? `2mm ${root.margin_mm}mm` : `${root.margin_mm}mm` }} />}

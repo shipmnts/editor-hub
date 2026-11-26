@@ -1623,6 +1623,11 @@ body:has(> #frame-root) {
 .cms-page--sheets {
   overflow: visible;
 }
+/* The page view stretches the root drop zone to the last sheet (canvasPages.ts) and measures it without that stretch;
+   Puck animates a zone's min-height, which would hand the measurement the old, stretched height. */
+.cms-page--sheets .cms-page__body > [data-puck-dropzone] {
+  transition: none !important;
+}
 .cms-sheet-label {
   position: absolute;
   left: 0;
@@ -1814,4 +1819,37 @@ body:has(> #frame-root) {
   border-radius: 3px;
   padding: 0 2px;
   font-size: 8px;
+}
+
+/* Add page / Delete page (pages.ts) */
+.cms-tb-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cms-tb-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #fff1e6;
+  color: #5e1b0c;
+  font-size: 12px;
+}
+.cms-tb-pages .cms-tb-hint {
+  white-space: nowrap;
+}
+.cms-pages-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.cms-pages-picker__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-left: 22px;
 }
