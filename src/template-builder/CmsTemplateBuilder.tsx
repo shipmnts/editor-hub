@@ -1,4 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { addPage, deletePage, pageCount, pageOfBlock } from "./pages";
+import { PageCountContext } from "./pagesUi";
 import { ActionBar, createUsePuck, Drawer, Puck, registerOverlayPortal, useGetPuck, type Config, type Data } from "@puckeditor/core";
 import { BAND_TYPES, builderConfig, COMPONENT_LABELS, pageSize, rootDefaults, type RootProps } from "./config";
 import { startExample, trackExample, type LoadedExample } from "./examples";
@@ -7,7 +9,7 @@ import { downloadWord, printPages } from "./output";
 import { PagedView } from "./paginate";
 import { CONTENT, PanelTabs, RootPanel, RulesTab, StyleTab } from "./panel";
 import { CanvasContext, EMPTY_PARTS, RenderContext, type CanvasApi, type RenderState } from "./render";
-import { cellFocus, columnFocus } from "./cellFocus";
+import { canvasSheets, cellFocus, columnFocus } from "./cellFocus";
 import { TableBarExtras } from "./tableBar";
 import { tableDefaults, type TableProps } from "./table";
 import { UiContext, uiState, useUi } from "./ui";
@@ -789,6 +791,14 @@ function Shell({ readOnly, records, sample, onSample, examples, onOutput, modeLa
       ? "Part setup"
       : "Page setup";
   const historyIndex = usePuckState((s) => s.history.index);
+  const pages = usePuckState((s) => pageCount(s.appState.data.content as unknown as CmsComponentData[]));
+  const sheets = useSyncExternalStore(canvasSheets.subscribe, canvasSheets.get);
+  const selectedPage = usePuckState((s) =>
+    pageOfBlock(s.appState.data.content as unknown as CmsComponentData[], (s.selectedItem?.props as { id?: string } | undefined)?.id)
+  );
+  const [deleting, setDeleting] = useState<number | null>(null);
+  const editContent = (fn: (content: CmsComponentData[]) => CmsComponentData[]) =>
+    dispatch({ type: "setData", recordHistory: true, data: (prev) => ({ ...prev, content: fn(prev.content as unknown as CmsComponentData[]) as never }) });
   const [loaded, setLoaded] = useState<LoadedExample | null>(null);
   useEffect(() => {
     const next = trackExample(loaded, historyIndex);
@@ -802,6 +812,7 @@ function Shell({ readOnly, records, sample, onSample, examples, onOutput, modeLa
     dispatch({ type: "setData", recordHistory: true, data: normalizeDesign(example.design.content) as Data });
   };
   return (
+    <PageCountContext.Provider value={pages}>
     <div className="cms-tb">
       <div className="cms-tb-toolbar">
         <Button disabled={!hasPast || readOnly} onClick={back}>
@@ -837,6 +848,49 @@ function Shell({ readOnly, records, sample, onSample, examples, onOutput, modeLa
             options={[...(exampleId ? [] : [{ value: "", label: "Example…" }]), ...examples.map((e) => ({ value: e.id, label: `Example: ${e.label}` }))]}
           />
         )}
+        {!readOnly && (
+          <span className="cms-tb-pages">
+            <Button
+              onClick={() => {
+                editContent((content) => addPage(content, newId("PageBreak")));
+                dispatch({ type: "setUi", ui: { itemSelector: null } });
+              }}
+            >
+              Add page
+            </Button>
+            {pages > 1 &&
+              (deleting ? (
+                <span className="cms-tb-confirm">
+                  Delete page {deleting} and its content? Header, footer and letterhead stay.
+                  <Button
+                    kind="primary"
+                    onClick={() => {
+                      editContent((content) => deletePage(content, deleting));
+                      dispatch({ type: "setUi", ui: { itemSelector: null } });
+                      setDeleting(null);
+                    }}
+                  >
+                    Delete
+                  </Button>
+                  <Button onClick={() => setDeleting(null)}>Cancel</Button>
+                </span>
+              ) : (
+                <Select
+                  className="cms-tb-delete-page"
+                  width={150}
+                  value=""
+                  placeholder="Delete page…"
+                  aria-label="Delete a page"
+                  onChange={(v) => v && setDeleting(Number(v))}
+                  options={[{ value: "", label: "Delete page…" }, ...Array.from({ length: pages }, (_, i) => ({ value: String(i + 1), label: `Delete page ${i + 1}` }))]}
+                />
+              ))}
+            <span className="cms-tb-hint" title="Pages are the ones added with Add page. A page that runs long fills more than one sheet.">
+              {pages === 1 ? "1 page" : `${pages} pages`}
+              {sheets > pages ? ` · ${sheets} sheets on the canvas` : ""}
+            </span>
+          </span>
+        )}
         {readOnly && <span className="cms-tb-badge">Read only</span>}
       </div>
       <div className="cms-tb-body">
@@ -860,7 +914,7 @@ function Shell({ readOnly, records, sample, onSample, examples, onOutput, modeLa
         </aside>
         <main className="cms-tb-center">
           <div className="cms-tb-crumb">
-            {modeLabel ? `${modeLabel} › ` : "Page 1 › "}
+            {modeLabel ? `${modeLabel} › ` : selectedPage === "all" ? "All pages › " : `Page ${selectedPage ?? 1} › `}
             <strong>{label}</strong>
             {!count && <span className="cms-tb-empty"> · Add your first component from the left. Start with a Table for boxes and lists, or load an example.</span>}
           </div>
@@ -891,6 +945,7 @@ function Shell({ readOnly, records, sample, onSample, examples, onOutput, modeLa
         </aside>
       </div>
     </div>
+    </PageCountContext.Provider>
   );
 }
 

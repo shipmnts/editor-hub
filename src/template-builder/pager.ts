@@ -34,17 +34,21 @@ export type PagerTableOptions = {
   keepRows?: number;
 };
 
-export type PagerBlock = { id: string; type: string; printOn: string; table?: PagerTableOptions };
+// pages: the user's pages an every-page block prints on (pages.ts); absent = all.
+export type PagerBlock = { id: string; type: string; printOn: string; pages?: number[]; table?: PagerTableOptions };
 
 export type PagerInput = {
   usable: number; // px between the page margins
   minLeft: number; // px: start a new page when less is left than this
   contText: number; // px of the continuation line of a repeating table
   blocks: PagerBlock[]; // the flow blocks (no bands or pinned items), in page order
+  // Bands are limited to some pages: their heights are measured per page as `bands-<case>-p<page>`.
+  pagedBands?: boolean;
 };
 
 export type PagerItem = { index: number; slice?: TableSlice };
-export type PagerPlan = { pages: { items: PagerItem[] }[]; bodyEnd: number };
+// designPage: the user's page (1-based, counted by Page breaks) the printed page belongs to.
+export type PagerPlan = { pages: { items: PagerItem[]; designPage: number }[]; bodyEnd: number };
 
 const WHOLE: TableSlice = { from: 0, to: Number.MAX_SAFE_INTEGER, continued: false, continues: false };
 
@@ -53,24 +57,30 @@ export const annexLetter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) 
 const bandCase = (index: number, total: number) => (total === 1 ? "single" : index === 0 ? "first" : index === total - 1 ? "last" : "middle");
 
 export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
-  const { usable, minLeft, contText, blocks } = input;
+  const { usable, minLeft, contText, blocks, pagedBands } = input;
   const h = m.height;
-  const bands = (id: string) => h(`bands-${id}`);
+  const bands = (id: string, designPage: number) => h(pagedBands ? `bands-${id}-p${designPage}` : `bands-${id}`);
   const indexed = blocks.map((b, index) => ({ ...b, index }));
   const every = indexed.filter((b) => b.printOn === "every");
   const notFirst = indexed.filter((b) => b.printOn === "not_first");
   const last = indexed.filter((b) => b.printOn === "last");
   const body = indexed.filter((b) => b.printOn === "once" || b.printOn === "first");
   const sum = (list: { id: string }[]) => list.reduce((s, b) => s + h(b.id), 0);
+  const onDesign = (designPage: number) => (b: PagerBlock) => !b.pages || b.pages.includes(designPage);
   // Until the content runs out, a page is the first or a middle one; the last page is checked at the end.
-  const capacity = (pageIndex: number) => usable - bands(pageIndex === 0 ? "first" : "middle") - sum(every) - (pageIndex > 0 ? sum(notFirst) : 0);
+  const capacity = (pageIndex: number, designPage: number) =>
+    usable -
+    bands(pageIndex === 0 ? "first" : "middle", designPage) -
+    sum(every.filter(onDesign(designPage))) -
+    (pageIndex > 0 ? sum(notFirst.filter(onDesign(designPage))) : 0);
 
-  const pages: { items: PagerItem[] }[] = [{ items: [] }];
-  let left = capacity(0);
+  let designPage = 1;
+  const pages: { items: PagerItem[]; designPage: number }[] = [{ items: [], designPage }];
+  let left = capacity(0, designPage);
   const current = () => pages[pages.length - 1];
   const newPage = () => {
-    pages.push({ items: [] });
-    left = capacity(pages.length - 1);
+    pages.push({ items: [], designPage });
+    left = capacity(pages.length - 1, designPage);
   };
   // A block that is never split: on this page if it fits, otherwise on the next one.
   const placeWhole = (item: PagerItem, height: number) => {
@@ -82,6 +92,7 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
   const annexes: { b: PagerBlock & { index: number }; letter: string; from: number }[] = [];
   body.forEach((b) => {
     if (b.type === "PageBreak") {
+      designPage += 1;
       newPage();
       return;
     }
@@ -133,7 +144,8 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
     placeTable(b);
   });
   const lastIndex = pages.length - 1;
-  const lastBands = bands(bandCase(lastIndex, pages.length + (annexes.length ? 1 : 0))) - bands(lastIndex === 0 ? "first" : "middle");
+  const lastBands =
+    bands(bandCase(lastIndex, pages.length + (annexes.length ? 1 : 0)), designPage) - bands(lastIndex === 0 ? "first" : "middle", designPage);
   if (sum(last) + Math.max(0, lastBands) > left + 0.5) newPage();
   const bodyEnd = pages.length - 1;
   // Each annexure starts on a new page after the document, with its heading, and runs on like any long table.
@@ -157,7 +169,7 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
       ...(chunk !== undefined ? { chunk } : {}),
     });
     const whole = (): PagerItem => (annexLetterOf || chunk !== undefined ? { index: b.index, slice: { ...WHOLE, ...annex(true) } } : { index: b.index });
-    if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1)))) {
+    if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1, designPage)))) {
       current().items.push(whole());
       left -= full;
       return;

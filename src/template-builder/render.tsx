@@ -38,7 +38,8 @@ export type RenderState = {
   invalid: string[];
   user?: CmsPreviewUser;
   parts: { headers: CmsPagePart[]; footers: CmsPagePart[] };
-  page?: { number: number; total: number };
+  // design: the user's page (pages.ts) this printed page belongs to.
+  page?: { number: number; total: number; design?: number };
   slices?: Record<string, TableSlice>;
   // Inside the paginated preview the pager places headers, footers, bands and pinned items itself.
   paginated?: boolean;

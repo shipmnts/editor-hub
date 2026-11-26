@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { PagesPicker } from "./pagesUi";
 import { columnFocus } from "./cellFocus";
 import { letterheadDefaults, PINNED_TYPES, type LetterheadLine, type RootProps } from "./config";
 import { plainToRich, richToPlain } from "./rich";
@@ -308,6 +309,7 @@ function LetterheadContent({ p, set }: { p: Props; set: Set }) {
           ]}
         />
       </Row>
+      <PagesPicker rules={p.rules} set={(rules) => set({ rules })} />
       <Row label="Height (mm)" hint="0 = as tall as its content.">
         <NumberInput value={p.height_mm ?? 0} min={0} max={80} onChange={(height_mm) => set({ height_mm })} />
       </Row>
@@ -343,6 +345,7 @@ function BandContent({ p, set, kind }: { p: Props; set: Set; kind: "header" | "f
           ]}
         />
       </Row>
+      <PagesPicker rules={p.rules} set={(rules) => set({ rules })} />
       <Row label={kind === "header" ? "Line under the header" : "Line above the footer"}>
         <Seg value={p.divider ?? "none"} onChange={(divider) => set({ divider })} options={DIVIDERS} />
       </Row>

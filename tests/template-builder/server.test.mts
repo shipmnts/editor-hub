@@ -90,6 +90,22 @@ test("with a page plan, each planned page prints as one sheet with its bands", o
   assert.match(pages[1], /Right/);
 });
 
+test("a header limited to some pages (Apply to all pages off) prints only on those pages' sheets", opts, () => {
+  const limited = structuredClone(design);
+  limited.content.content[0].props.rules = { print_on: "every", pages: [1] };
+  const plan = {
+    bodyEnd: 1,
+    pages: [
+      { designPage: 1, items: [{ id: "t1" }] },
+      { designPage: 2, items: [{ id: "c2" }] },
+    ],
+  };
+  const pages = server.renderHtml(limited, values, { css: "", plan }).split('class="cms-page cms-page--paged"').slice(1);
+  assert.equal(pages.length, 2);
+  assert.match(pages[0], /ACME ORDERS/);
+  assert.doesNotMatch(pages[1], /ACME ORDERS/);
+});
+
 test("record values are escaped, never run or re-read as tokens", opts, () => {
   const evil = { "order.number": '<script>alert(1)</script> ${1+1} {order.number} "quoted"', "order.items": [{ "item.name": "<img src=x onerror=alert(1)>", "item.qty": 1 }] };
   const html: string = server.renderHtml(design, evil, { css: "", title: "</title><script>x()</script>" });

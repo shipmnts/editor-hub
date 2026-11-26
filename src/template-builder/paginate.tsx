@@ -5,22 +5,27 @@ import { annexed, annexWhenOverflowing, isRepeating, tableChunks, type TableProp
 import { planPages, type PagerBlock, type PagerMeasures } from "./pager";
 import type { CmsComponentData } from "./types";
 import type { Rules } from "./values";
+import { onDesignPage, pageCount, usesPageLists } from "./pages";
 
 const PX_PER_MM = 96 / 25.4;
 const CONT_TEXT_MM = 5;
 
 type Placed = { c: CmsComponentData; slice?: TableSlice };
-type Page = { items: Placed[] };
+// designPage: the user's page (pages.ts) this printed page belongs to.
+type Page = { items: Placed[]; designPage?: number };
 // bodyEnd: the last page of the document itself; annexure pages follow it.
 type Plan = { pages: Page[]; bodyEnd: number };
 
 // The page plan as plain data (block ids instead of blocks), so a browser's measuring pass can be sent to the server
 // renderer, which then prints exactly the same pages.
-export type CmsPagePlan = { pages: { items: { id: string; slice?: TableSlice }[] }[]; bodyEnd: number };
+export type CmsPagePlan = { pages: { items: { id: string; slice?: TableSlice }[]; designPage?: number }[]; bodyEnd: number };
 
 export const toPagePlan = (plan: Plan): CmsPagePlan => ({
   bodyEnd: plan.bodyEnd,
-  pages: plan.pages.map((page) => ({ items: page.items.map((p) => (p.slice ? { id: String(p.c.props.id), slice: p.slice } : { id: String(p.c.props.id) })) })),
+  pages: plan.pages.map((page) => ({
+    ...(page.designPage ? { designPage: page.designPage } : {}),
+    items: page.items.map((p) => (p.slice ? { id: String(p.c.props.id), slice: p.slice } : { id: String(p.c.props.id) })),
+  })),
 });
 
 // Back to blocks; items whose block is no longer in the design are left out.
@@ -29,6 +34,7 @@ export function fromPagePlan(plan: CmsPagePlan, content: CmsComponentData[]): Pl
   return {
     bodyEnd: plan.bodyEnd,
     pages: plan.pages.map((page) => ({
+      designPage: page.designPage,
       items: page.items.flatMap((it) => {
         const c = byId.get(it.id);
         return c ? [it.slice ? { c, slice: it.slice } : { c }] : [];
@@ -40,6 +46,8 @@ const ANNEX_SLICE: TableSlice = { from: 0, to: Number.MAX_SAFE_INTEGER, continue
 
 const printOn = (c: CmsComponentData) => ((c.props.rules || {}) as Rules).print_on ?? "once";
 const placedByPager = (c: CmsComponentData) => PINNED_TYPES.includes(c.type) || BAND_TYPES.includes(c.type);
+// An every-page block limited to some of the user's pages prints only on those.
+const onDesign = (designPage?: number) => (c: CmsComponentData) => designPage === undefined || onDesignPage((c.props.rules || {}) as Rules, designPage);
 
 // Bands can differ on the first and last page (e.g. a letterhead on page 1 only), so each case is measured.
 const BAND_CASES = [
@@ -96,6 +104,16 @@ function Measure({
             <Bands content={content} kind="Header" page={b.page} total={b.total} />
             <Bands content={content} kind="Footer" page={b.page} total={b.total} />
           </div>
+          {/* Bands limited to some pages: measured for each of the user's pages. */}
+          {usesPageLists(content) &&
+            Array.from({ length: pageCount(content) }, (_, k) => (
+              <RenderContext.Provider key={k} value={{ ...state, page: { number: b.page, total: b.total, design: k + 1 } }}>
+                <div data-m={`bands-${b.id}-p${k + 1}`}>
+                  <Bands content={content} kind="Header" page={b.page} total={b.total} designPage={k + 1} />
+                  <Bands content={content} kind="Footer" page={b.page} total={b.total} designPage={k + 1} />
+                </div>
+              </RenderContext.Provider>
+            ))}
         </RenderContext.Provider>
       ))}
       {content.map((c) => {
@@ -166,6 +184,7 @@ function makePlan(el: HTMLDivElement, content: CmsComponentData[], root: RootPro
       id: String(c.props.id),
       type: c.type,
       printOn: printOn(c),
+      ...(((c.props.rules || {}) as Rules).pages ? { pages: ((c.props.rules || {}) as Rules).pages } : {}),
       ...(tp
         ? {
             table: {
@@ -184,10 +203,22 @@ function makePlan(el: HTMLDivElement, content: CmsComponentData[], root: RootPro
     };
   });
   const plan = planPages(
-    { usable: (height - root.margin_mm * 2) * PX_PER_MM, minLeft: (root.min_left_mm || 0) * PX_PER_MM, contText: CONT_TEXT_MM * PX_PER_MM, blocks },
+    {
+      usable: (height - root.margin_mm * 2) * PX_PER_MM,
+      minLeft: (root.min_left_mm || 0) * PX_PER_MM,
+      contText: CONT_TEXT_MM * PX_PER_MM,
+      blocks,
+      pagedBands: usesPageLists(content),
+    },
     domMeasures(el)
   );
-  return { bodyEnd: plan.bodyEnd, pages: plan.pages.map((p) => ({ items: p.items.map((it) => (it.slice ? { c: flow[it.index], slice: it.slice } : { c: flow[it.index] })) })) };
+  return {
+    bodyEnd: plan.bodyEnd,
+    pages: plan.pages.map((p) => ({
+      designPage: p.designPage,
+      items: p.items.map((it) => (it.slice ? { c: flow[it.index], slice: it.slice } : { c: flow[it.index] })),
+    })),
+  };
 }
 
 function Item({ placed }: { placed: Placed }) {
@@ -259,18 +290,18 @@ export function PlanPages({ content, root, plan }: { content: CmsComponentData[]
   return (
     <>
       {plan.pages.map((page, i) => (
-        <RenderContext.Provider key={i} value={{ ...state, paginated: true, page: { number: i + 1, total }, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }}>
+        <RenderContext.Provider key={i} value={{ ...state, paginated: true, page: { number: i + 1, total, design: page.designPage }, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }}>
           <div
             className="cms-page cms-page--paged"
             style={{ width: `${width}mm`, height: `${height}mm`, padding: `${root.margin_mm}mm`, fontSize: `${root.base_pt}pt`, fontFamily: root.font || undefined, ...themeVars(root) }}
           >
             <PinnedLayer content={content.filter((c) => c.type === "Watermark")} page={i + 1} total={total} />
-            <Bands content={content} kind="Header" page={i + 1} total={total} />
-            {every.map((c) => (
+            <Bands content={content} kind="Header" page={i + 1} total={total} designPage={page.designPage} />
+            {every.filter(onDesign(page.designPage)).map((c) => (
               <StaticBlock key={c.props.id} component={c} />
             ))}
             {i > 0 &&
-              notFirst.map((c) => (
+              notFirst.filter(onDesign(page.designPage)).map((c) => (
                 <StaticBlock key={c.props.id} component={c} />
               ))}
             <div className="cms-page__body">
@@ -283,7 +314,7 @@ export function PlanPages({ content, root, plan }: { content: CmsComponentData[]
                 <StaticBlock key={c.props.id} component={c} />
               ))}
             <div className="cms-page__foot">
-              <Bands content={content} kind="Footer" page={i + 1} total={total} />
+              <Bands content={content} kind="Footer" page={i + 1} total={total} designPage={page.designPage} />
             </div>
             <PinnedLayer content={content.filter((c) => c.type === "Stamp" || c.type === "MarginText")} page={i + 1} total={total} />
           </div>

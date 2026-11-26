@@ -14,6 +14,8 @@ export type PrintOn = "once" | "every" | "first" | "not_first" | "last";
 export type Rules = {
   show_when?: RuleGroup;
   print_on?: PrintOn;
+  // Pages the block prints on (pages.ts); absent = every page ("Apply to all pages").
+  pages?: number[];
   permission?: string;
   if_cant_see?: "hide" | "mask" | "blank";
   otherwise?: string;
