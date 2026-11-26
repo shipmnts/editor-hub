@@ -4405,7 +4405,11 @@ function layoutCanvasPages(input) {
         while (prev && !prev.dataset.puckComponent)
             prev = prev.previousElementSibling;
         const sheetEnd = (b.page - 1) * (sheet + gap) + sheet;
-        const tail = prev ? Math.max(0, Math.min(space, Math.round(sheetEnd - (prev.getBoundingClientRect().bottom - pageTop)))) : 0;
+        // The empty rest of a sheet below a Page break's marker belongs to the page that break starts, so it goes to the
+        // next block (a drop in its upper part lands before it, i.e. on that page) rather than to the break, where a drop
+        // in the upper half would land before the break, on the previous page.
+        const prevIsBreak = !!prev && types[prev.dataset.puckComponent || ""] === "PageBreak";
+        const tail = prev && !prevIsBreak ? Math.max(0, Math.min(space, Math.round(sheetEnd - (prev.getBoundingClientRect().bottom - pageTop)))) : 0;
         if (prev && tail)
             dragCss += `${DRAGGING} [data-puck-component="${cssId(prev.dataset.puckComponent || "")}"]{padding-bottom:${tail}px !important}\n`;
         dragCss += `${DRAGGING} ${b.selector}{margin-top:0 !important;padding-top:${space - tail}px !important}\n`;
@@ -5522,7 +5526,7 @@ function PrintOptionsEditor({ options, onChange, usage, }) {
                                     }) }) }), o.type === "yes_no" && (_jsx(Row, { label: "Default", children: _jsx(Seg, { value: !!o.default, onChange: (v) => set(o.id, { default: v }), options: [
                                         { value: true, label: "Yes" },
                                         { value: false, label: "No" },
-                                    ] }) })), o.type === "text" && (_jsx(Row, { label: "Default", children: _jsx(TextInput, { value: String(o.default ?? ""), onChange: (v) => set(o.id, { default: v }) }) })), o.type === "select" && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Choices", hint: "Separate with commas.", children: _jsx(ListInput, { value: o.options || [], onChange: (options) => set(o.id, { options }) }) }), _jsx(Row, { label: "Default", children: _jsx(Select, { value: String(o.default ?? ""), options: [{ value: "", label: "None" }, ...(o.options || []).map((x) => ({ value: x, label: x }))], onChange: (v) => set(o.id, { default: v }) }) })] })), o.type === "record_picker" && (_jsx(Row, { label: "Items of", hint: "Ops tick which items to print; tables over this list show only those.", children: _jsx(VariableSelect, { value: o.source ?? "", filter: (v) => v.type === "list", onChange: (source) => set(o.id, { source }), placeholder: "Pick a list" }) })), o.type === "table_input" && (_jsx(Row, { label: "Columns ops fill in", hint: "Separate with commas. Use the option as a list in a Table.", children: _jsx(ListInput, { value: o.columns || [], onChange: (columns) => set(o.id, { columns }) }) })), o.type === "type_quantity" && _jsx("div", { className: "cms-row__hint", children: "Ops type a container type and quantity, e.g. a CRO before container numbers exist." }), o.type === "letter_head" && _jsx("div", { className: "cms-row__hint", children: "Ops pick a letterhead from the library; it replaces the template's header for that print." }), o.type === "landscape" && _jsx("div", { className: "cms-row__hint", children: "When on, the page prints in landscape." }), ["text", "select", "table_input", "type_quantity", "record_picker"].includes(o.type) && (_jsx(Toggle, { checked: !!o.required, onChange: (required) => set(o.id, { required }), label: "Required: Print stays blocked until it is filled" })), _jsx(Row, { label: "Field name", children: _jsx("code", { className: "cms-code", children: `{option.${o.id}}` }) }), !readOnly && (_jsx(Button, { kind: "link", size: "small", danger: true, onClick: () => onChange(options.filter((x) => x.id !== o.id)), children: "Delete this option" }))] }))] }, o.id))), !readOnly && (_jsx(Button, { onClick: () => {
+                                    ] }) })), o.type === "text" && (_jsx(Row, { label: "Default", children: _jsx(TextInput, { value: String(o.default ?? ""), onChange: (v) => set(o.id, { default: v }) }) })), o.type === "select" && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Choices", hint: "Separate with commas.", children: _jsx(ListInput, { value: o.options || [], onChange: (options) => set(o.id, { options }) }) }), _jsx(Row, { label: "Default", children: _jsx(Select, { value: String(o.default ?? ""), options: [{ value: "", label: "None" }, ...(o.options || []).map((x) => ({ value: x, label: x }))], onChange: (v) => set(o.id, { default: v }) }) })] })), o.type === "record_picker" && (_jsx(Row, { label: "Items of", hint: "Ops tick which items to print; tables over this list show only those.", children: _jsx(VariableSelect, { value: o.source ?? "", filter: (v) => v.type === "list", onChange: (source) => set(o.id, { source }), placeholder: "Pick a list" }) })), o.type === "table_input" && (_jsx(Row, { label: "Columns ops fill in", hint: "Separate with commas. Use the option as a list in a Table.", children: _jsx(ListInput, { value: o.columns || [], onChange: (columns) => set(o.id, { columns }) }) })), o.type === "type_quantity" && _jsx("div", { className: "cms-row__hint", children: "Ops type a container type and quantity, e.g. a CRO before container numbers exist." }), o.type === "letter_head" && _jsx("div", { className: "cms-row__hint", children: "Ops pick a letterhead from the library; it replaces the template's header for that print." }), o.type === "landscape" && _jsx("div", { className: "cms-row__hint", children: "When on, the page prints in landscape." }), ["text", "select", "table_input", "type_quantity", "record_picker"].includes(o.type) && (_jsx(Toggle, { checked: !!o.required, onChange: (required) => set(o.id, { required }), label: "Required: Print stays blocked until it is filled" })), _jsx(Row, { label: "Group", hint: "Options with the same group are shown together when ops print.", children: _jsx(TextInput, { value: o.group ?? "", onChange: (group) => set(o.id, { group: group || undefined }) }) }), _jsx(Row, { label: "Help text", hint: "Shown next to the option when ops print.", children: _jsx(TextInput, { value: o.help ?? "", onChange: (help) => set(o.id, { help: help || undefined }) }) }), _jsx(Row, { label: "Field name", children: _jsx("code", { className: "cms-code", children: `{option.${o.id}}` }) }), !readOnly && (_jsx(Button, { kind: "link", size: "small", danger: true, onClick: () => onChange(options.filter((x) => x.id !== o.id)), children: "Delete this option" }))] }))] }, o.id))), !readOnly && (_jsx(Button, { onClick: () => {
                     const id = `opt_${Math.random().toString(36).slice(2, 7)}`;
                     onChange([...options, { id, label: "New print option", type: "yes_no", default: false }]);
                     setOpen(id);
@@ -6871,6 +6875,10 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
     const layout = () => {
         if (!live || !pageRef.current || !bodyRef.current)
             return;
+        // Keep the sheets still while a block is dragged: Puck adds a drop preview (and keeps the dragged block's own
+        // space), which would push blocks onto other sheets under the pointer. The layout runs again when the drag ends.
+        if (pageRef.current.ownerDocument.querySelector("[data-puck-dragging]"))
+            return;
         const types = Object.fromEntries(content.map((c) => [c.props.id, c.type]));
         const keep = new Set(content.filter((c) => c.props.style?.keep_together).map((c) => c.props.id));
         const bandPages = pageLists(content);
@@ -6908,10 +6916,14 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
             schedule();
         });
         Array.from(body.children).forEach((zone) => added.observe(zone, { childList: true }));
+        // A drag starting or ending (dropped or cancelled): lay out again once it is over.
+        const dragging = new MutationObserver(schedule);
+        dragging.observe(body.ownerDocument.documentElement, { attributes: true, subtree: true, attributeFilter: ["data-puck-dragging"] });
         return () => {
             cancelAnimationFrame(frame);
             observer.disconnect();
             added.disconnect();
+            dragging.disconnect();
         };
     });
     const sheetBg = live

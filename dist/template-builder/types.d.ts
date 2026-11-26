@@ -82,6 +82,8 @@ export type CmsPrintOption = {
     source?: string;
     columns?: string[];
     required?: boolean;
+    group?: string;
+    help?: string;
 };
 export type CmsVariablesUsedMeta = {
     variablesUsed: string[];
