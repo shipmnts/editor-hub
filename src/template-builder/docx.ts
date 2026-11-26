@@ -230,11 +230,76 @@ function cssBorders(el: Element) {
 
 const NONE: IBorderOptions = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
 
+// ---- Lines and empty space
+
+// The Word cells (table cells, side-by-side columns) being filled, innermost last: a paragraph's indents are measured
+// from the cell it sits in, or else from the page's content.
+const boxes: Element[] = [];
+
+function contentEdges(el: Element): { left: number; right: number } {
+  const box = boxes[boxes.length - 1];
+  let ref: Element = el;
+  if (box) ref = box;
+  else while (ref.parentElement && !ref.parentElement.matches(".cms-page--paged, .cms-page")) ref = ref.parentElement;
+  const r = ref.getBoundingClientRect();
+  const cs = getComputedStyle(ref);
+  return { left: r.left + (parseFloat(cs.paddingLeft) || 0), right: r.right - (parseFloat(cs.paddingRight) || 0) };
+}
+
+const spacer = (px: number) =>
+  new Paragraph({ spacing: { before: 0, after: 0, line: Math.max(20, pxTwip(px)), lineRule: LineRuleType.EXACT }, children: [] });
+
+// A line drawn by one border of an element (a divider, a signature line, the rule under a letterhead): an empty
+// paragraph carrying that border, indented to the element's own width and place. This is how Word draws a horizontal
+// rule itself (macOS Quick Look shows no paragraph borders; Word, Google Docs and LibreOffice do).
+function ruleParagraph(el: Element, which: "Top" | "Bottom", beforePx = 0, afterPx = 0): Paragraph | null {
+  const border = side(el, which);
+  if (!border) return null;
+  const r = el.getBoundingClientRect();
+  const { left, right } = contentEdges(el);
+  return new Paragraph({
+    spacing: { before: pxTwip(beforePx), after: pxTwip(afterPx), line: 20, lineRule: LineRuleType.EXACT },
+    indent: { left: pxTwip(Math.max(0, r.left - left)), right: pxTwip(Math.max(0, right - r.right)) },
+    border: which === "Top" ? { top: border } : { bottom: border },
+    children: [],
+  });
+}
+
+// An element with no text: its border lines (a divider, a signature line) or the empty space it takes (a spacer, the
+// room left for a signature). Without this both were left out of Word.
+function emptyBlocks(el: Element): Block[] {
+  // An empty table cell: its borders, fill and height belong to the Word cell and row.
+  if (el.tagName === "TD" || el.tagName === "TH") return [];
+  const cs = getComputedStyle(el);
+  const height = el.getBoundingClientRect().height;
+  const borders = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+  const top = ruleParagraph(el, "Top", parseFloat(cs.marginTop) || 0);
+  const bottom = ruleParagraph(el, "Bottom", 0, parseFloat(cs.marginBottom) || 0);
+  if (!top && !bottom) return height >= 1 ? [spacer(height)] : [];
+  const inner = height - borders;
+  return [top, inner >= 1 ? spacer(inner) : null, bottom].filter((b): b is Paragraph => !!b);
+}
+
+// The top and bottom border of a group of blocks (the rule under a letterhead, the line above a footer text) as lines
+// before and after its content, at its padding's distance.
+function withRules(el: Element, blocks: Block[]): Block[] {
+  if (!blocks.length) return blocks;
+  const cs = getComputedStyle(el);
+  const top = ruleParagraph(el, "Top", 0, parseFloat(cs.paddingTop) || 0);
+  const bottom = ruleParagraph(el, "Bottom", parseFloat(cs.paddingBottom) || 0, 0);
+  return [...(top ? [top] : []), ...blocks, ...(bottom ? [bottom] : [])];
+}
+
 // ---- Tables
 
 async function cellBlocks(el: Element): Promise<Paragraph[] | Block[]> {
-  const blocks = await blocksOf(el);
-  return blocks.length ? blocks : [new Paragraph({ children: [] })];
+  boxes.push(el);
+  try {
+    const blocks = await blocksOf(el);
+    return blocks.length ? blocks : [new Paragraph({ children: [] })];
+  } finally {
+    boxes.pop();
+  }
 }
 
 async function tableOf(table: HTMLTableElement): Promise<Table | null> {
@@ -359,7 +424,7 @@ async function blocksOf(el: Element): Promise<Block[]> {
   };
   if (!hasBlockChild(el)) {
     const p = await paragraphOf(el, el.tagName === "LI" ? listPrefix(el) : "");
-    return p ? [p] : [];
+    return p ? [p] : emptyBlocks(el);
   }
   let group: Node[] = [];
   for (const node of Array.from(el.childNodes)) {
@@ -399,9 +464,10 @@ async function blockOf(el: Element): Promise<Block[]> {
   const kids = Array.from(el.children).filter((k) => !hidden(k));
   if (/flex|grid/.test(cs.display) && !cs.flexDirection.startsWith("column") && kids.length > 1 && kids.every(isBlock)) {
     const t = await flexRowOf(el);
-    return t ? [t] : [];
+    return withRules(el, t ? [t] : []);
   }
-  const blocks = await blocksOf(el);
+  // A paragraph of its own carries its borders itself; a group of blocks gets its top / bottom border as a line.
+  const blocks = hasBlockChild(el) ? withRules(el, await blocksOf(el)) : await blocksOf(el);
   // Keep the block's own spacing below it (2 mm between blocks on the page).
   const after = parseFloat(cs.marginBottom) || 0;
   if (after && blocks.length) blocks.push(new Paragraph({ spacing: { before: 0, after: 0, line: Math.max(20, pxTwip(after)), lineRule: LineRuleType.EXACT }, children: [] }));
