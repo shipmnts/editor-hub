@@ -28,3 +28,8 @@ export declare const textEditing: {
     set(next: TextEditing): void;
     subscribe(listener: () => void): () => void;
 };
+export declare const canvasSheets: {
+    get: () => number;
+    set(next: number): void;
+    subscribe(listener: () => void): () => void;
+};

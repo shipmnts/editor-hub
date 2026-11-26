@@ -29,6 +29,7 @@ export type PagerBlock = {
     id: string;
     type: string;
     printOn: string;
+    pages?: number[];
     table?: PagerTableOptions;
 };
 export type PagerInput = {
@@ -36,6 +37,7 @@ export type PagerInput = {
     minLeft: number;
     contText: number;
     blocks: PagerBlock[];
+    pagedBands?: boolean;
 };
 export type PagerItem = {
     index: number;
@@ -44,6 +46,7 @@ export type PagerItem = {
 export type PagerPlan = {
     pages: {
         items: PagerItem[];
+        designPage: number;
     }[];
     bodyEnd: number;
 };

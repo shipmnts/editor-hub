@@ -28,6 +28,7 @@ export type RenderState = {
     page?: {
         number: number;
         total: number;
+        design?: number;
     };
     slices?: Record<string, TableSlice>;
     paginated?: boolean;

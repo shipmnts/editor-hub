@@ -2423,6 +2423,140 @@ const external_react_namespaceObject = require("react");
 const server_namespaceObject = require("react-dom/server");
 ;// external "react/jsx-runtime"
 const jsx_runtime_namespaceObject = require("react/jsx-runtime");
+;// ./src/template-builder/pages.ts
+const PAGE_BREAK = "PageBreak";
+const SHARED_TYPES = (/* unused pure expression or super */ null && (["Header", "Footer", "Watermark", "Stamp", "MarginText"]));
+const rulesOf = (c) => (c.props.rules || {});
+// A block that prints on every page (or on a set of pages) instead of in the flow of one page.
+const isShared = (c) => SHARED_TYPES.includes(c.type) || ["every", "not_first", "last"].includes(rulesOf(c).print_on ?? "");
+// How many pages the design has.
+const pageCount = (content) => content.filter((c) => c.type === PAGE_BREAK).length + 1;
+// The page (1-based) of each root block, in order. A Page break belongs to the page it starts.
+function pageNumbers(content) {
+    let page = 1;
+    return content.map((c) => {
+        if (c.type === PAGE_BREAK)
+            page += 1;
+        return page;
+    });
+}
+// Whether a block limited with "Apply to all pages" off prints on this page. No list = every page.
+const onDesignPage = (rules, page) => !rules?.pages || rules.pages.includes(page);
+const isBlock = (node) => !!node && typeof node === "object" && "type" in node && "props" in node && typeof node.props === "object";
+// Every block, nested ones too (inside a Header, Footer or columns), in order.
+function eachBlock(node, fn) {
+    if (Array.isArray(node))
+        node.forEach((n) => eachBlock(n, fn));
+    else if (node && typeof node === "object") {
+        if (isBlock(node))
+            fn(node);
+        Object.values(node).forEach((v) => typeof v === "object" && eachBlock(v, fn));
+    }
+}
+// The page lists of all blocks that have one, nested ones (e.g. a letterhead inside the Header) included: id → pages.
+function pageLists(content) {
+    const out = {};
+    eachBlock(content, (c) => {
+        const list = rulesOf(c).pages;
+        if (list)
+            out[String(c.props.id)] = list;
+    });
+    return out;
+}
+// Whether any block, nested ones included, uses a page list, so the pages need measuring one by one.
+const usesPageLists = (content) => Object.keys(pageLists(content)).length > 0;
+// A copy with every page list (nested ones too) dropping `page` and moving later pages up one.
+function withoutPage(node, page) {
+    if (Array.isArray(node))
+        return node.map((n) => withoutPage(n, page));
+    if (!node || typeof node !== "object")
+        return node;
+    const out = {};
+    for (const [k, v] of Object.entries(node))
+        out[k] = withoutPage(v, page);
+    if (isBlock(out)) {
+        const list = rulesOf(out).pages;
+        if (list)
+            out.props = { ...out.props, rules: { ...rulesOf(out), pages: list.filter((p) => p !== page).map((p) => (p > page ? p - 1 : p)) } };
+    }
+    return out;
+}
+// Adds an empty page at the end: a Page break after the last block.
+function addPage(content, id) {
+    return [...content, { type: PAGE_BREAK, props: { id, style: {}, rules: {} } }];
+}
+// Deletes page `page`: its own blocks and the Page break that starts it (for page 1, the first break). Shared blocks
+// (header, footer, letterhead, every-page blocks) stay; their page lists drop the page and later pages move up one.
+function deletePage(content, page) {
+    const total = pageCount(content);
+    if (total < 2 || page < 1 || page > total)
+        return content;
+    const numbers = pageNumbers(content);
+    // The break that goes away: the one starting this page, or for page 1 the one starting page 2.
+    const breakIndex = content.findIndex((c, i) => c.type === PAGE_BREAK && numbers[i] === (page === 1 ? 2 : page));
+    const kept = content.filter((c, i) => i !== breakIndex && (isShared(c) || c.type === PAGE_BREAK || numbers[i] !== page));
+    return withoutPage(kept, page);
+}
+// Where the block with this id sits, for the breadcrumb: its page, or "all" for a header, footer or other shared block
+// (and anything inside one). Blocks inside columns or bands count as their root block. null = not found.
+function pageOfBlock(content, id) {
+    if (!id)
+        return null;
+    const has = (node) => {
+        if (!node || typeof node !== "object")
+            return false;
+        if (Array.isArray(node))
+            return node.some(has);
+        const o = node;
+        if (o.props?.id === id)
+            return true;
+        return Object.values(node).some((v) => typeof v === "object" && has(v));
+    };
+    const numbers = pageNumbers(content);
+    const i = content.findIndex(has);
+    if (i < 0)
+        return null;
+    return isShared(content[i]) ? "all" : numbers[i];
+}
+// The label under a canvas sheet. When every sheet is its own page it is "Page 2 of 3"; when a page runs long, the
+// sheets say which page (Add page) they belong to, as the toolbar, Delete page and the breadcrumb count pages.
+function sheetLabel(sheetPages, i) {
+    const total = sheetPages.length;
+    if (sheetPages.every((d, n) => d === n + 1))
+        return `Page ${i + 1} of ${total}`;
+    const page = sheetPages[i] ?? i + 1;
+    return `Page ${page}${i > 0 && sheetPages[i - 1] === page ? " (continued)" : ""} · sheet ${i + 1} of ${total}`;
+}
+
+;// ./src/template-builder/cellFocus.ts
+// What is being edited on the canvas, shared by the canvas, the block bar and the panel, so all of them show and act on
+// the same thing. Tiny stores: no React or DOM needed.
+function store(same, initial) {
+    let current = initial;
+    const listeners = new Set();
+    return {
+        get: () => current,
+        set(next) {
+            if (same(current, next))
+                return;
+            current = next;
+            listeners.forEach((l) => l());
+        },
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => {
+                listeners.delete(listener);
+            };
+        },
+    };
+}
+const cellFocus = store((a, b) => a?.tableId === b?.tableId && a?.r === b?.r && a?.c === b?.c, null);
+const columnFocus = store((a, b) => a?.id === b?.id && a?.c === b?.c, null);
+const textEditing = store((a, b) => a?.id === b?.id && a?.start === b?.start && a?.row === b?.row && a?.open === b?.open, null);
+// How many sheets the editing canvas shows (canvasPages.ts), for the toolbar's page count: a page that runs long fills
+// more than one sheet.
+const canvasSheets = store((a, b) => a === b, 1);
+
 ;// external "react-dom"
 const external_react_dom_namespaceObject = require("react-dom");
 ;// ./src/template-builder/grid.ts
@@ -4106,32 +4240,6 @@ function GridLabels({ box, table, cells = "[data-cell]", rows = true }) {
     return ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-gridlabels", "aria-hidden": "true", children: labels.map((l) => ((0,jsx_runtime_namespaceObject.jsx)("span", { style: { left: l.x, top: l.y }, children: l.text }, `${l.text}-${Math.round(l.x)}-${Math.round(l.y)}`))) }));
 }
 
-;// ./src/template-builder/cellFocus.ts
-// What is being edited on the canvas, shared by the canvas, the block bar and the panel, so all of them show and act on
-// the same thing. Tiny stores: no React or DOM needed.
-function store(same, initial) {
-    let current = initial;
-    const listeners = new Set();
-    return {
-        get: () => current,
-        set(next) {
-            if (same(current, next))
-                return;
-            current = next;
-            listeners.forEach((l) => l());
-        },
-        subscribe(listener) {
-            listeners.add(listener);
-            return () => {
-                listeners.delete(listener);
-            };
-        },
-    };
-}
-const cellFocus = store((a, b) => a?.tableId === b?.tableId && a?.r === b?.r && a?.c === b?.c, null);
-const columnFocus = store((a, b) => a?.id === b?.id && a?.c === b?.c, null);
-const textEditing = store((a, b) => a?.id === b?.id && a?.start === b?.start && a?.row === b?.row && a?.open === b?.open, null);
-
 ;// ./src/template-builder/canvasPages.ts
 // Page view for the editing canvas: the canvas is one long editable column (Puck has a single drop zone), so instead of
 // splitting it, this lays it out as A4 (or A3, Letter, Legal) sheets. It measures the canvas's own blocks, decides where
@@ -4143,9 +4251,12 @@ const textEditing = store((a, b) => a?.id === b?.id && a?.start === b?.start && 
 // longer than the printout; the Preview, which measures without them, has the exact pages.
 //
 // Everything runs in the browser after the canvas has rendered; importing this module touches no DOM.
+
 const SHEET_GAP_MM = 8;
 const PX_PER_MM = 96 / 25.4;
 const STYLE_ID = "cms-canvas-pages";
+// Puck marks its canvas entry element while a block or palette item is being dragged.
+const DRAGGING = "[data-puck-dragging]";
 const cssId = (id) => id.replace(/["\\]/g, "\\$&");
 function styleFor(doc) {
     let el = doc.getElementById(STYLE_ID);
@@ -4182,37 +4293,60 @@ function layoutCanvasPages(input) {
     const isBand = (el) => ["Header", "Footer"].includes(types[el.dataset.puckComponent || ""]);
     // Each block's height includes the gap after it (up to the next block).
     const heights = blocks.map((el, i) => (i + 1 < blocks.length ? top(blocks[i + 1]) : bodyBottom) - top(el));
-    const headerH = blocks.reduce((s, el, i) => s + (types[el.dataset.puckComponent || ""] === "Header" ? heights[i] : 0), 0);
-    const footerH = blocks.reduce((s, el, i) => s + (types[el.dataset.puckComponent || ""] === "Footer" ? heights[i] : 0), 0);
+    // Band height on one of the user's pages: only the headers / footers that print on it, less the blocks inside them
+    // that do not (e.g. a letterhead limited to page 1).
+    const onPageOf = (id, design) => onDesignPage({ pages: input.bandPages?.[id || ""] }, design);
+    const bandH = (kind, design) => blocks.reduce((s, el, i) => {
+        const id = el.dataset.puckComponent || "";
+        if (types[id] !== kind || !onPageOf(id, design))
+            return s;
+        const hidden = Array.from(el.querySelectorAll("[data-puck-component]")).filter((item) => !onPageOf(item.dataset.puckComponent, design));
+        const outer = hidden.filter((item) => !hidden.some((o) => o !== item && o.contains(item)));
+        return s + Math.max(0, heights[i] - outer.reduce((t, item) => t + item.getBoundingClientRect().height, 0));
+    }, 0);
     const boundaries = [];
     let pageNo = 0;
+    let design = 1;
+    // The design page (Add page) each sheet belongs to; a long page runs onto more sheets of the same one.
+    const sheetDesign = [1];
     // Page 1's header is part of the flow; later pages keep its space free at the top (the header prints there).
-    const capacity = () => usable - footerH - (pageNo ? headerH : 0);
+    const capacity = () => usable - bandH("Footer", design) - (pageNo ? bandH("Header", design) : 0);
     let left = capacity();
-    const fresh = () => left >= capacity() - 1;
+    // The first block after a Page break starts its sheet even though the break's marker sits above it, so a block
+    // taller than a page stays on its own page's sheet instead of leaving that sheet empty.
+    let afterBreak = false;
+    let opensSheet = false;
+    const fresh = () => opensSheet || left >= capacity() - 1;
     const newPage = (selector, kind) => {
         pageNo += 1;
+        sheetDesign[pageNo] = design;
         boundaries.push({ page: pageNo, selector, kind });
         left = capacity();
+        opensSheet = false;
     };
-    let breakPending = false;
+    // Sheets where a Footer block sits in the flow: the block itself shows there, so no "Footer prints here" box.
+    const footerSheets = new Set();
     blocks.forEach((el, i) => {
-        if (isBand(el))
-            return;
         const id = el.dataset.puckComponent || "";
         const type = types[id];
-        if (type === "PageBreak") {
-            // Everything after the break starts on the next sheet.
-            breakPending = true;
+        if (isBand(el)) {
+            if (type === "Footer")
+                footerSheets.add(pageNo);
             return;
         }
         const h = heights[i];
         const sel = `[data-puck-component="${cssId(id)}"]`;
-        if (breakPending) {
-            breakPending = false;
-            if (!fresh())
-                newPage(sel, "block");
+        if (type === "PageBreak") {
+            // The break opens the next sheet and stays at its top, so the page it starts (Add page) is there to drop
+            // blocks onto even while it is empty; everything after it follows on that sheet.
+            design += 1;
+            newPage(sel, "block");
+            left -= h;
+            afterBreak = true;
+            return;
         }
+        opensSheet = afterBreak;
+        afterBreak = false;
         if (!fresh() && minLeft && left < minLeft)
             newPage(sel, "block");
         if (h <= left) {
@@ -4250,7 +4384,11 @@ function layoutCanvasPages(input) {
     });
     // Push each page's first block or row to the top of its sheet, one at a time (each push moves what follows).
     let css = "";
-    const reserve = (n) => (n > 0 ? headerH : 0);
+    // While something is dragged, the pushed space is padding instead of margin: the rest of a sheet then belongs to its
+    // last block and the top of the next sheet to its first one. Puck only places a drop next to a block the dragged
+    // item overlaps; over a bare margin it falls back to the end of the zone, i.e. the last page.
+    let dragCss = "";
+    const reserve = (n) => (n > 0 ? bandH("Header", sheetDesign[n] ?? design) : 0);
     for (const b of boundaries) {
         style.textContent = css;
         const el = doc.querySelector(b.selector);
@@ -4258,16 +4396,36 @@ function layoutCanvasPages(input) {
             continue;
         const want = b.page * (sheet + gap) + margin + reserve(b.page);
         const space = Math.max(0, Math.round(want - top(el)));
-        css +=
-            b.kind === "block"
-                ? `${b.selector}{margin-top:${space}px !important}\n`
-                : `${b.selector}>td,${b.selector}>th{border-top:${space}px solid transparent !important}\n`;
+        if (b.kind === "row") {
+            css += `${b.selector}>td,${b.selector}>th{border-top:${space}px solid transparent !important}\n`;
+            continue;
+        }
+        css += `${b.selector}{margin-top:${space}px !important}\n`;
+        let prev = el.previousElementSibling;
+        while (prev && !prev.dataset.puckComponent)
+            prev = prev.previousElementSibling;
+        const sheetEnd = (b.page - 1) * (sheet + gap) + sheet;
+        const tail = prev ? Math.max(0, Math.min(space, Math.round(sheetEnd - (prev.getBoundingClientRect().bottom - pageTop)))) : 0;
+        if (prev && tail)
+            dragCss += `${DRAGGING} [data-puck-component="${cssId(prev.dataset.puckComponent || "")}"]{padding-bottom:${tail}px !important}\n`;
+        dragCss += `${DRAGGING} ${b.selector}{margin-top:0 !important;padding-top:${space - tail}px !important}\n`;
     }
+    css += dragCss;
     const sheets = pageNo + 1;
-    css += `.cms-page--sheets{min-height:${sheets * sheet + (sheets - 1) * gap}px !important}\n`;
+    const total = sheets * sheet + (sheets - 1) * gap;
+    css += `.cms-page--sheets{min-height:${total}px !important}\n`;
+    // Puck's root drop zone ends after the last block; stretch it to the bottom of the last sheet so a drop anywhere on
+    // an empty page (or below the last block) lands at the end instead of missing the zone.
+    const zone = body.firstElementChild;
+    if (zone?.dataset.puckDropzone)
+        css += `.cms-page__body>[data-puck-dropzone]{min-height:${Math.max(0, Math.round(total - margin - top(zone)))}px !important}\n`;
     // Leave the CSS as it was when nothing moved, so watching the size cannot loop.
     style.textContent = css === previous ? previous : css;
-    return { sheets, headerMm: headerH / PX_PER_MM, footerMm: footerH / PX_PER_MM };
+    const bands = Array.from({ length: sheets }, (_, n) => ({
+        headerMm: bandH("Header", sheetDesign[n] ?? design) / PX_PER_MM,
+        footerMm: footerSheets.has(n) ? 0 : bandH("Footer", sheetDesign[n] ?? design) / PX_PER_MM,
+    }));
+    return { sheets, bands, sheetPages: Array.from({ length: sheets }, (_, n) => sheetDesign[n] ?? design) };
 }
 function clearCanvasPages(doc) {
     const el = doc.getElementById(STYLE_ID);
@@ -6184,6 +6342,8 @@ function rowLike(p) {
 
 
 
+
+
 const COMPONENT_LABELS = {
     Header: "Header",
     Footer: "Footer",
@@ -6226,7 +6386,9 @@ const letterheadDefaults = () => ({
     height_mm: 0,
     divider: "thin",
 });
-const onPage = (rules, page, total) => {
+const onPage = (rules, page, total, designPage) => {
+    if (designPage !== undefined && !onDesignPage(rules, designPage))
+        return false;
     const on = rules?.print_on ?? "every";
     if (on === "first")
         return page === 1;
@@ -6422,10 +6584,17 @@ const builderConfig = {
         PageBreak: {
             label: "Page break",
             defaultProps: { style: {}, rules: rulesOnce },
-            render: ({ puck }) => editing({ puck }) ? (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-pagebreak", children: "Page break \u00B7 everything after this starts on a new page" }) : (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-pagebreak--print" }),
+            render: ({ puck, id }) => (editing({ puck }) ? (0,jsx_runtime_namespaceObject.jsx)(PageBreakMarker, { id: id }) : (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-pagebreak--print" })),
         },
     },
 };
+// On the canvas a Page break sits at the top of the sheet it opens and names the page it starts.
+function PageBreakMarker({ id }) {
+    const { content = [] } = useRenderState();
+    const i = content.findIndex((c) => c.type === PAGE_BREAK && c.props.id === id);
+    const page = i < 0 ? null : pageNumbers(content)[i];
+    return (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-pagebreak", children: page ? `Page ${page} starts here · drop blocks below this line` : "Page break · everything after this starts on a new page" });
+}
 const STATIC_PUCK = { isEditing: false, metadata: {}, renderDropZone: () => null, dragRef: null };
 // Renders components outside Puck (page parts, the paginated preview, Test PDF / Word).
 function StaticBlock({ component }) {
@@ -6669,16 +6838,22 @@ function TextOnCanvas(p) {
 }
 function BandBlock({ kind, items, divider, rules, style, editing: isEditing }) {
     const { page } = useRenderState();
-    const label = kind === "header" ? "Header · prints at the top of every page" : "Footer · prints at the bottom of every page";
+    const which = !rules?.pages
+        ? "every page"
+        : rules.pages.length
+            ? `page${rules.pages.length > 1 ? "s" : ""} ${rules.pages.join(", ")} only`
+            : "no page";
+    const label = kind === "header" ? `Header · prints at the top of ${which}` : `Footer · prints at the bottom of ${which}`;
     const Items = items;
     return ((0,jsx_runtime_namespaceObject.jsxs)(Block, { rules: rules, style: style, editing: isEditing, className: `cms-band cms-band--${kind}${isEditing ? " cms-band--editing" : ""}`, children: [isEditing && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-band__label", children: label }), (0,jsx_runtime_namespaceObject.jsx)("div", { style: bandBorder(kind, divider), children: typeof Items === "function" ? ((0,jsx_runtime_namespaceObject.jsx)(Items, { className: "cms-band__zone", minEmptyHeight: 40 })) : ((Items || [])
-                    .filter((c) => onPage(c.props.rules, page?.number ?? 1, page?.total ?? 1))
+                    .filter((c) => onPage(c.props.rules, page?.number ?? 1, page?.total ?? 1, page?.design))
                     .map((c) => (0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))) })] }));
 }
 // The Header / Footer bands that print on a page, for the paginated preview and outputs.
-function Bands({ content, kind, page, total }) {
+// designPage: the user's page (pages.ts) a printed page belongs to, for bands limited to some pages.
+function Bands({ content, kind, page, total, designPage }) {
     return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: content
-            .filter((c) => c.type === kind && onPage(c.props.rules, page, total))
+            .filter((c) => c.type === kind && onPage(c.props.rules, page, total, designPage))
             .map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))) }));
 }
 // The canvas page. While editing it is laid out as sheets of the paper size (see canvasPages.ts), so a long design
@@ -6690,7 +6865,7 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
     const isPart = root.height_mm !== undefined;
     const pageRef = (0,external_react_namespaceObject.useRef)(null);
     const bodyRef = (0,external_react_namespaceObject.useRef)(null);
-    const [pages, setPages] = (0,external_react_namespaceObject.useState)({ sheets: 1, headerMm: 0, footerMm: 0 });
+    const [pages, setPages] = (0,external_react_namespaceObject.useState)({ sheets: 1, bands: [], sheetPages: [1] });
     const sheets = pages.sheets;
     const live = asSheets && !isPart;
     const layout = () => {
@@ -6698,9 +6873,11 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
             return;
         const types = Object.fromEntries(content.map((c) => [c.props.id, c.type]));
         const keep = new Set(content.filter((c) => c.props.style?.keep_together).map((c) => c.props.id));
-        const next = layoutCanvasPages({ page: pageRef.current, body: bodyRef.current, sheetHeightMm: height, marginMm: root.margin_mm, minLeftMm: root.min_left_mm, types, keepTogether: keep });
-        const round = (x) => Math.round(x * 10) / 10;
-        setPages((old) => old.sheets === next.sheets && round(old.headerMm) === round(next.headerMm) && round(old.footerMm) === round(next.footerMm) ? old : next);
+        const bandPages = pageLists(content);
+        const next = layoutCanvasPages({ page: pageRef.current, body: bodyRef.current, sheetHeightMm: height, marginMm: root.margin_mm, minLeftMm: root.min_left_mm, types, keepTogether: keep, bandPages });
+        const key = (p) => JSON.stringify([p.sheets, p.sheetPages, p.bands.map((b) => [Math.round(b.headerMm * 10), Math.round(b.footerMm * 10)])]);
+        setPages((old) => (key(old) === key(next) ? old : next));
+        canvasSheets.set(next.sheets);
     };
     (0,external_react_namespaceObject.useLayoutEffect)(layout);
     (0,external_react_namespaceObject.useEffect)(() => {
@@ -6709,15 +6886,32 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
         // Re-lay out when blocks change size after rendering (images loading, typing, Puck's own updates).
         let frame = 0;
         // Next frame, not inside the callback: resizing there makes the browser report a "ResizeObserver loop" error.
-        const observer = new ResizeObserver(() => {
+        const schedule = () => {
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(layout);
+        };
+        const observer = new ResizeObserver(schedule);
+        const body = bodyRef.current;
+        // The blocks themselves, not only the drop zone: the layout stretches the zone to the last sheet, so a block added,
+        // removed or grown on an earlier sheet does not change the zone's size.
+        const watch = () => {
+            observer.disconnect();
+            observer.observe(body);
+            Array.from(body.children).forEach((zone) => {
+                observer.observe(zone);
+                Array.from(zone.children).forEach((block) => observer.observe(block));
+            });
+        };
+        watch();
+        const added = new MutationObserver(() => {
+            watch();
+            schedule();
         });
-        Array.from(bodyRef.current.children).forEach((c) => observer.observe(c));
-        observer.observe(bodyRef.current);
+        Array.from(body.children).forEach((zone) => added.observe(zone, { childList: true }));
         return () => {
             cancelAnimationFrame(frame);
             observer.disconnect();
+            added.disconnect();
         };
     });
     const sheetBg = live
@@ -6737,9 +6931,10 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
         }, children: [live &&
                 Array.from({ length: sheets }, (_, i) => {
                     const top = i * (height + (/* inlined export .SHEET_GAP_MM */8));
-                    return ((0,jsx_runtime_namespaceObject.jsxs)("div", { children: [i > 0 && pages.headerMm > 1 && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-reserve", style: { top: `${top + root.margin_mm}mm`, height: `${pages.headerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }, children: "Header prints here" })), i < sheets - 1 && pages.footerMm > 1 && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-reserve", style: { top: `${top + height - root.margin_mm - pages.footerMm}mm`, height: `${pages.footerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }, children: "Footer prints here" }))] }, `r${i}`));
+                    const { headerMm = 0, footerMm = 0 } = pages.bands[i] || {};
+                    return ((0,jsx_runtime_namespaceObject.jsxs)("div", { children: [i > 0 && headerMm > 1 && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-reserve", style: { top: `${top + root.margin_mm}mm`, height: `${headerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }, children: "Header prints here" })), footerMm > 1 && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-reserve", style: { top: `${top + height - root.margin_mm - footerMm}mm`, height: `${footerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }, children: "Footer prints here" }))] }, `r${i}`));
                 }), live &&
-                Array.from({ length: sheets }, (_, i) => ((0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-sheet-label", style: { top: `${i * (height + (/* inlined export .SHEET_GAP_MM */8)) + height}mm` }, children: ["Page ", i + 1, " of ", sheets] }, i))), guides && (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-guides", style: { inset: isPart ? `2mm ${root.margin_mm}mm` : `${root.margin_mm}mm` } }), !isPart && content.some((c) => c.type === "Watermark") && (0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Watermark"), page: 1, total: 1 }), (0,jsx_runtime_namespaceObject.jsx)(RenderContext.Provider, { value: { ...state, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: (0,jsx_runtime_namespaceObject.jsx)("div", { ref: bodyRef, className: "cms-page__body", children: children }) }), !isPart && content.some((c) => c.type === "Stamp" || c.type === "MarginText") && ((0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Stamp" || c.type === "MarginText"), page: 1, total: 1 }))] }));
+                Array.from({ length: sheets }, (_, i) => ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-label", style: { top: `${i * (height + (/* inlined export .SHEET_GAP_MM */8)) + height}mm` }, children: sheetLabel(pages.sheetPages, i) }, i))), guides && (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-guides", style: { inset: isPart ? `2mm ${root.margin_mm}mm` : `${root.margin_mm}mm` } }), !isPart && content.some((c) => c.type === "Watermark") && (0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Watermark"), page: 1, total: 1 }), (0,jsx_runtime_namespaceObject.jsx)(RenderContext.Provider, { value: { ...state, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: (0,jsx_runtime_namespaceObject.jsx)("div", { ref: bodyRef, className: "cms-page__body", children: children }) }), !isPart && content.some((c) => c.type === "Stamp" || c.type === "MarginText") && ((0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Stamp" || c.type === "MarginText"), page: 1, total: 1 }))] }));
 }
 
 ;// ./src/template-builder/pager.ts
@@ -6747,23 +6942,28 @@ const WHOLE = { from: 0, to: Number.MAX_SAFE_INTEGER, continued: false, continue
 const pager_annexLetter = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
 const bandCase = (index, total) => (total === 1 ? "single" : index === 0 ? "first" : index === total - 1 ? "last" : "middle");
 function planPages(input, m) {
-    const { usable, minLeft, contText, blocks } = input;
+    const { usable, minLeft, contText, blocks, pagedBands } = input;
     const h = m.height;
-    const bands = (id) => h(`bands-${id}`);
+    const bands = (id, designPage) => h(pagedBands ? `bands-${id}-p${designPage}` : `bands-${id}`);
     const indexed = blocks.map((b, index) => ({ ...b, index }));
     const every = indexed.filter((b) => b.printOn === "every");
     const notFirst = indexed.filter((b) => b.printOn === "not_first");
     const last = indexed.filter((b) => b.printOn === "last");
     const body = indexed.filter((b) => b.printOn === "once" || b.printOn === "first");
     const sum = (list) => list.reduce((s, b) => s + h(b.id), 0);
+    const onDesign = (designPage) => (b) => !b.pages || b.pages.includes(designPage);
     // Until the content runs out, a page is the first or a middle one; the last page is checked at the end.
-    const capacity = (pageIndex) => usable - bands(pageIndex === 0 ? "first" : "middle") - sum(every) - (pageIndex > 0 ? sum(notFirst) : 0);
-    const pages = [{ items: [] }];
-    let left = capacity(0);
+    const capacity = (pageIndex, designPage) => usable -
+        bands(pageIndex === 0 ? "first" : "middle", designPage) -
+        sum(every.filter(onDesign(designPage))) -
+        (pageIndex > 0 ? sum(notFirst.filter(onDesign(designPage))) : 0);
+    let designPage = 1;
+    const pages = [{ items: [], designPage }];
+    let left = capacity(0, designPage);
     const current = () => pages[pages.length - 1];
     const newPage = () => {
-        pages.push({ items: [] });
-        left = capacity(pages.length - 1);
+        pages.push({ items: [], designPage });
+        left = capacity(pages.length - 1, designPage);
     };
     // A block that is never split: on this page if it fits, otherwise on the next one.
     const placeWhole = (item, height) => {
@@ -6775,6 +6975,7 @@ function planPages(input, m) {
     const annexes = [];
     body.forEach((b) => {
         if (b.type === "PageBreak") {
+            designPage += 1;
             newPage();
             return;
         }
@@ -6831,7 +7032,7 @@ function planPages(input, m) {
         placeTable(b);
     });
     const lastIndex = pages.length - 1;
-    const lastBands = bands(bandCase(lastIndex, pages.length + (annexes.length ? 1 : 0))) - bands(lastIndex === 0 ? "first" : "middle");
+    const lastBands = bands(bandCase(lastIndex, pages.length + (annexes.length ? 1 : 0)), designPage) - bands(lastIndex === 0 ? "first" : "middle", designPage);
     if (sum(last) + Math.max(0, lastBands) > left + 0.5)
         newPage();
     const bodyEnd = pages.length - 1;
@@ -6855,7 +7056,7 @@ function planPages(input, m) {
             ...(chunk !== undefined ? { chunk } : {}),
         });
         const whole = () => (annexLetterOf || chunk !== undefined ? { index: b.index, slice: { ...WHOLE, ...annex(true) } } : { index: b.index });
-        if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1)))) {
+        if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1, designPage)))) {
             current().items.push(whole());
             left -= full;
             return;
@@ -6944,6 +7145,9 @@ function planPages(input, m) {
 /* unused harmony import specifier */ var paginate_annexWhenOverflowing;
 /* unused harmony import specifier */ var paginate_isRepeating;
 /* unused harmony import specifier */ var paginate_planPages;
+/* unused harmony import specifier */ var paginate_usesPageLists;
+/* unused harmony import specifier */ var paginate_pageCount;
+
 
 
 
@@ -6954,7 +7158,10 @@ const paginate_PX_PER_MM = (/* unused pure expression or super */ null && (96 / 
 const CONT_TEXT_MM = 5;
 const toPagePlan = (plan) => ({
     bodyEnd: plan.bodyEnd,
-    pages: plan.pages.map((page) => ({ items: page.items.map((p) => (p.slice ? { id: String(p.c.props.id), slice: p.slice } : { id: String(p.c.props.id) })) })),
+    pages: plan.pages.map((page) => ({
+        ...(page.designPage ? { designPage: page.designPage } : {}),
+        items: page.items.map((p) => (p.slice ? { id: String(p.c.props.id), slice: p.slice } : { id: String(p.c.props.id) })),
+    })),
 });
 // Back to blocks; items whose block is no longer in the design are left out.
 function fromPagePlan(plan, content) {
@@ -6962,6 +7169,7 @@ function fromPagePlan(plan, content) {
     return {
         bodyEnd: plan.bodyEnd,
         pages: plan.pages.map((page) => ({
+            designPage: page.designPage,
             items: page.items.flatMap((it) => {
                 const c = byId.get(it.id);
                 return c ? [it.slice ? { c, slice: it.slice } : { c }] : [];
@@ -6972,6 +7180,8 @@ function fromPagePlan(plan, content) {
 const ANNEX_SLICE = { from: 0, to: Number.MAX_SAFE_INTEGER, continued: false, continues: false };
 const printOn = (c) => (c.props.rules || {}).print_on ?? "once";
 const placedByPager = (c) => PINNED_TYPES.includes(c.type) || BAND_TYPES.includes(c.type);
+// An every-page block limited to some of the user's pages prints only on those.
+const onDesign = (designPage) => (c) => designPage === undefined || onDesignPage((c.props.rules || {}), designPage);
 // Bands can differ on the first and last page (e.g. a letterhead on page 1 only), so each case is measured.
 const BAND_CASES = (/* unused pure expression or super */ null && ([
     { id: "first", page: 1, total: 2 },
@@ -7010,7 +7220,8 @@ function Measure({ content, root, onMeasured, onReflow, }) {
             });
         };
     });
-    return (paginate_jsxs("div", { ref: ref, className: "cms-measure", "aria-hidden": "true", style: { width: `${width - root.margin_mm * 2}mm`, fontSize: `${root.base_pt}pt`, fontFamily: root.font || undefined, ...paginate_themeVars(root) }, children: [BAND_CASES.map((b) => (paginate_jsx(paginate_RenderContext.Provider, { value: { ...state, page: { number: b.page, total: b.total } }, children: paginate_jsxs("div", { "data-m": `bands-${b.id}`, children: [paginate_jsx(paginate_Bands, { content: content, kind: "Header", page: b.page, total: b.total }), paginate_jsx(paginate_Bands, { content: content, kind: "Footer", page: b.page, total: b.total })] }) }, b.id))), content.map((c) => {
+    return (paginate_jsxs("div", { ref: ref, className: "cms-measure", "aria-hidden": "true", style: { width: `${width - root.margin_mm * 2}mm`, fontSize: `${root.base_pt}pt`, fontFamily: root.font || undefined, ...paginate_themeVars(root) }, children: [BAND_CASES.map((b) => (paginate_jsxs(paginate_RenderContext.Provider, { value: { ...state, page: { number: b.page, total: b.total } }, children: [paginate_jsxs("div", { "data-m": `bands-${b.id}`, children: [paginate_jsx(paginate_Bands, { content: content, kind: "Header", page: b.page, total: b.total }), paginate_jsx(paginate_Bands, { content: content, kind: "Footer", page: b.page, total: b.total })] }), paginate_usesPageLists(content) &&
+                        Array.from({ length: paginate_pageCount(content) }, (_, k) => (paginate_jsx(paginate_RenderContext.Provider, { value: { ...state, page: { number: b.page, total: b.total, design: k + 1 } }, children: paginate_jsxs("div", { "data-m": `bands-${b.id}-p${k + 1}`, children: [paginate_jsx(paginate_Bands, { content: content, kind: "Header", page: b.page, total: b.total, designPage: k + 1 }), paginate_jsx(paginate_Bands, { content: content, kind: "Footer", page: b.page, total: b.total, designPage: k + 1 })] }) }, k)))] }, b.id))), content.map((c) => {
                 const tp = c.type === "Table" ? c.props : null;
                 const chunks = tp ? paginate_tableChunks(tp, measureState).length : 1;
                 if (tp && chunks > 1)
@@ -7051,6 +7262,7 @@ function makePlan(el, content, root, state) {
             id: String(c.props.id),
             type: c.type,
             printOn: printOn(c),
+            ...((c.props.rules || {}).pages ? { pages: (c.props.rules || {}).pages } : {}),
             ...(tp
                 ? {
                     table: {
@@ -7068,8 +7280,20 @@ function makePlan(el, content, root, state) {
                 : {}),
         };
     });
-    const plan = paginate_planPages({ usable: (height - root.margin_mm * 2) * paginate_PX_PER_MM, minLeft: (root.min_left_mm || 0) * paginate_PX_PER_MM, contText: CONT_TEXT_MM * paginate_PX_PER_MM, blocks }, domMeasures(el));
-    return { bodyEnd: plan.bodyEnd, pages: plan.pages.map((p) => ({ items: p.items.map((it) => (it.slice ? { c: flow[it.index], slice: it.slice } : { c: flow[it.index] })) })) };
+    const plan = paginate_planPages({
+        usable: (height - root.margin_mm * 2) * paginate_PX_PER_MM,
+        minLeft: (root.min_left_mm || 0) * paginate_PX_PER_MM,
+        contText: CONT_TEXT_MM * paginate_PX_PER_MM,
+        blocks,
+        pagedBands: paginate_usesPageLists(content),
+    }, domMeasures(el));
+    return {
+        bodyEnd: plan.bodyEnd,
+        pages: plan.pages.map((p) => ({
+            designPage: p.designPage,
+            items: p.items.map((it) => (it.slice ? { c: flow[it.index], slice: it.slice } : { c: flow[it.index] })),
+        })),
+    };
 }
 function Item({ placed }) {
     const state = useRenderState();
@@ -7113,9 +7337,9 @@ function PlanPages({ content, root, plan }) {
     const notFirst = content.filter((c) => printOn(c) === "not_first" && !placedByPager(c));
     const last = content.filter((c) => printOn(c) === "last" && !placedByPager(c));
     const total = plan.pages.length;
-    return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: plan.pages.map((page, i) => ((0,jsx_runtime_namespaceObject.jsx)(RenderContext.Provider, { value: { ...state, paginated: true, page: { number: i + 1, total }, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-page cms-page--paged", style: { width: `${width}mm`, height: `${height}mm`, padding: `${root.margin_mm}mm`, fontSize: `${root.base_pt}pt`, fontFamily: root.font || undefined, ...themeVars(root) }, children: [(0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Watermark"), page: i + 1, total: total }), (0,jsx_runtime_namespaceObject.jsx)(Bands, { content: content, kind: "Header", page: i + 1, total: total }), every.map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), i > 0 &&
-                        notFirst.map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-page__body", children: page.items.map((placed, j) => ((0,jsx_runtime_namespaceObject.jsx)(Item, { placed: placed }, `${placed.c.props.id}-${j}`))) }), i === (plan.bodyEnd ?? total - 1) &&
-                        last.map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-page__foot", children: (0,jsx_runtime_namespaceObject.jsx)(Bands, { content: content, kind: "Footer", page: i + 1, total: total }) }), (0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Stamp" || c.type === "MarginText"), page: i + 1, total: total })] }) }, i))) }));
+    return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: plan.pages.map((page, i) => ((0,jsx_runtime_namespaceObject.jsx)(RenderContext.Provider, { value: { ...state, paginated: true, page: { number: i + 1, total, design: page.designPage }, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-page cms-page--paged", style: { width: `${width}mm`, height: `${height}mm`, padding: `${root.margin_mm}mm`, fontSize: `${root.base_pt}pt`, fontFamily: root.font || undefined, ...themeVars(root) }, children: [(0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Watermark"), page: i + 1, total: total }), (0,jsx_runtime_namespaceObject.jsx)(Bands, { content: content, kind: "Header", page: i + 1, total: total, designPage: page.designPage }), every.filter(onDesign(page.designPage)).map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), i > 0 &&
+                        notFirst.filter(onDesign(page.designPage)).map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-page__body", children: page.items.map((placed, j) => ((0,jsx_runtime_namespaceObject.jsx)(Item, { placed: placed }, `${placed.c.props.id}-${j}`))) }), i === (plan.bodyEnd ?? total - 1) &&
+                        last.map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-page__foot", children: (0,jsx_runtime_namespaceObject.jsx)(Bands, { content: content, kind: "Footer", page: i + 1, total: total, designPage: page.designPage }) }), (0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Stamp" || c.type === "MarginText"), page: i + 1, total: total })] }) }, i))) }));
 }
 
 ;// ./src/template-builder/assets.ts

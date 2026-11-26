@@ -7,11 +7,16 @@ export type CanvasPagesInput = {
     minLeftMm?: number;
     types: Record<string, string>;
     keepTogether: Set<string>;
+    bandPages?: Record<string, number[] | undefined>;
+};
+export type SheetBands = {
+    headerMm: number;
+    footerMm: number;
 };
 export type CanvasPages = {
     sheets: number;
-    headerMm: number;
-    footerMm: number;
+    bands: SheetBands[];
+    sheetPages: number[];
 };
 export declare function layoutCanvasPages(input: CanvasPagesInput): CanvasPages;
 export declare function clearCanvasPages(doc: Document): void;

@@ -8,6 +8,7 @@ type Placed = {
 };
 type Page = {
     items: Placed[];
+    designPage?: number;
 };
 type Plan = {
     pages: Page[];
@@ -19,6 +20,7 @@ export type CmsPagePlan = {
             id: string;
             slice?: TableSlice;
         }[];
+        designPage?: number;
     }[];
     bodyEnd: number;
 };

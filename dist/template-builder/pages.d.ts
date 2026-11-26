@@ -1,0 +1,13 @@
+import type { CmsComponentData } from "./types";
+import type { Rules } from "./values";
+export declare const PAGE_BREAK = "PageBreak";
+export declare const isShared: (c: CmsComponentData) => boolean;
+export declare const pageCount: (content: CmsComponentData[]) => number;
+export declare function pageNumbers(content: CmsComponentData[]): number[];
+export declare const onDesignPage: (rules: Rules | undefined, page: number) => boolean;
+export declare function pageLists(content: CmsComponentData[]): Record<string, number[]>;
+export declare const usesPageLists: (content: CmsComponentData[]) => boolean;
+export declare function addPage(content: CmsComponentData[], id: string): CmsComponentData[];
+export declare function deletePage(content: CmsComponentData[], page: number): CmsComponentData[];
+export declare function pageOfBlock(content: CmsComponentData[], id: string | undefined): number | "all" | null;
+export declare function sheetLabel(sheetPages: number[], i: number): string;

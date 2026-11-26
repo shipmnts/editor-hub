@@ -113,11 +113,12 @@ export type ColumnsBlockProps = ColumnsProps & {
     style: BlockStyle;
     rules: Rules;
 };
-export declare function Bands({ content, kind, page, total }: {
+export declare function Bands({ content, kind, page, total, designPage }: {
     content: CmsComponentData[];
     kind: "Header" | "Footer";
     page: number;
     total: number;
+    designPage?: number;
 }): import("react").JSX.Element;
 export declare function PageFrame({ root, children, sheets: asSheets }: {
     root: RootProps;
