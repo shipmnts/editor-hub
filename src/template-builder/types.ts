@@ -92,6 +92,10 @@ export type CmsPrintOption = {
   // table_input: the columns ops fill in at print time.
   columns?: string[];
   required?: boolean;
+  // Options with the same group are shown together when ops print (legacy print templates' group_name).
+  group?: string;
+  // A short explanation shown next to the option when ops print (legacy print templates' info).
+  help?: string;
 };
 
 export type CmsVariablesUsedMeta = { variablesUsed: string[]; assetIds: string[] };

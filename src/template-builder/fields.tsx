@@ -1263,6 +1263,12 @@ export function PrintOptionsEditor({
               {["text", "select", "table_input", "type_quantity", "record_picker"].includes(o.type) && (
                 <Toggle checked={!!o.required} onChange={(required) => set(o.id, { required })} label="Required: Print stays blocked until it is filled" />
               )}
+              <Row label="Group" hint="Options with the same group are shown together when ops print.">
+                <TextInput value={o.group ?? ""} onChange={(group) => set(o.id, { group: group || undefined })} />
+              </Row>
+              <Row label="Help text" hint="Shown next to the option when ops print.">
+                <TextInput value={o.help ?? ""} onChange={(help) => set(o.id, { help: help || undefined })} />
+              </Row>
               <Row label="Field name">
                 <code className="cms-code">{`{option.${o.id}}`}</code>
               </Row>
