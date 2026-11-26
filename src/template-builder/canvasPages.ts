@@ -182,7 +182,11 @@ export function layoutCanvasPages(input: CanvasPagesInput): CanvasPages {
     let prev = el.previousElementSibling as HTMLElement | null;
     while (prev && !prev.dataset.puckComponent) prev = prev.previousElementSibling as HTMLElement | null;
     const sheetEnd = (b.page - 1) * (sheet + gap) + sheet;
-    const tail = prev ? Math.max(0, Math.min(space, Math.round(sheetEnd - (prev.getBoundingClientRect().bottom - pageTop)))) : 0;
+    // The empty rest of a sheet below a Page break's marker belongs to the page that break starts, so it goes to the
+    // next block (a drop in its upper part lands before it, i.e. on that page) rather than to the break, where a drop
+    // in the upper half would land before the break, on the previous page.
+    const prevIsBreak = !!prev && types[prev.dataset.puckComponent || ""] === "PageBreak";
+    const tail = prev && !prevIsBreak ? Math.max(0, Math.min(space, Math.round(sheetEnd - (prev.getBoundingClientRect().bottom - pageTop)))) : 0;
     if (prev && tail) dragCss += `${DRAGGING} [data-puck-component="${cssId(prev.dataset.puckComponent || "")}"]{padding-bottom:${tail}px !important}\n`;
     dragCss += `${DRAGGING} ${b.selector}{margin-top:0 !important;padding-top:${space - tail}px !important}\n`;
   }

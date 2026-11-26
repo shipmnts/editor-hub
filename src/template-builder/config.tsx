@@ -793,6 +793,9 @@ export function PageFrame({ root, children, sheets: asSheets = false }: { root: 
   const live = asSheets && !isPart;
   const layout = () => {
     if (!live || !pageRef.current || !bodyRef.current) return;
+    // Keep the sheets still while a block is dragged: Puck adds a drop preview (and keeps the dragged block's own
+    // space), which would push blocks onto other sheets under the pointer. The layout runs again when the drag ends.
+    if (pageRef.current.ownerDocument.querySelector("[data-puck-dragging]")) return;
     const types = Object.fromEntries(content.map((c) => [c.props.id, c.type]));
     const keep = new Set(content.filter((c) => (c.props.style as BlockStyle | undefined)?.keep_together).map((c) => c.props.id));
     const bandPages = pageLists(content);
@@ -829,10 +832,14 @@ export function PageFrame({ root, children, sheets: asSheets = false }: { root: 
       schedule();
     });
     Array.from(body.children).forEach((zone) => added.observe(zone, { childList: true }));
+    // A drag starting or ending (dropped or cancelled): lay out again once it is over.
+    const dragging = new MutationObserver(schedule);
+    dragging.observe(body.ownerDocument.documentElement, { attributes: true, subtree: true, attributeFilter: ["data-puck-dragging"] });
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
       added.disconnect();
+      dragging.disconnect();
     };
   });
   const sheetBg = live
