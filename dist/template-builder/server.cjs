@@ -5584,6 +5584,8 @@ function cellCss(style) {
     return css;
 }
 const isRepeating = (p) => p.format !== "fixed" && !!p.repeat_list;
+// Each row of a repeating table can print its place in the list as {row.no} (1, 2, 3 …).
+const ROW_NO = "row.no";
 const annexureDefaults = () => ({
     when: "more_than",
     max_items: 10,
@@ -5904,7 +5906,7 @@ function tableRows(p, state, extraHidden) {
                 const text = p.group_heading ? p.group_heading : String(grp.value ?? "—");
                 body.push({ key: `g${gi}`, kind: "group", keepNext: true, cells: [{ text, item: grp.items[0], colSpan: p.grid.columns, rowSpan: 1, th: false }] });
             }
-            grp.items.forEach((item, k) => body.push(...itemRows(item, grp.first + k)));
+            grp.items.forEach((item, k) => body.push(...itemRows({ ...item, [ROW_NO]: grp.first + k + 1 }, grp.first + k)));
             if (totalRow !== null) {
                 const scope = { ...values, [p.repeat_list]: grp.items };
                 const row = templateRow(p, totalRow, `gt${gi}`, "body");

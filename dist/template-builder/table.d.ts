@@ -116,6 +116,7 @@ type Row = {
 };
 export declare function cellCss(style?: CellStyle | null): CSSProperties;
 export declare const isRepeating: (p: TableProps) => boolean;
+export declare const ROW_NO = "row.no";
 export type TableAnnexure = {
     when: "off" | "more_than" | "overflows";
     max_items: number;
