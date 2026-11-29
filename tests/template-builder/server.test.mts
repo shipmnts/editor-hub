@@ -140,6 +140,11 @@ test("a record picker prints only the items picked; the page setup is on the mar
   const one: string = server.renderHtml(picked, values, { css: "", printOptions: { pick: [1] } });
   assert.doesNotMatch(one, /Bolts/);
   assert.match(one, /Nuts/);
+  const numbered = (html: string) => html.replace(/<[^>]+>/g, "").match(/\d · (Bolts|Nuts)/g);
+  const withNo = { ...picked, content: { ...picked.content, content: picked.content.content.map((c: any) =>
+    c.props.id === "items" ? { ...c, props: { ...c.props, grid: { ...c.props.grid, rows: [c.props.grid.rows[0], { cells: ["{row.no} · {item.name}", "{item.qty}"] }] } } } : c) } };
+  assert.deepEqual(numbered(server.renderHtml(withNo, values, { css: "" })), ["1 · Bolts", "2 · Nuts"]);
+  assert.deepEqual(numbered(server.renderHtml(withNo, values, { css: "", printOptions: { pick: [1] } })), ["1 · Nuts"]);
   const setup = JSON.parse((one.match(/data-cms-page="([^"]+)"/)![1]).replace(/&quot;/g, '"'));
   assert.deepEqual({ paper: setup.paper, orientation: setup.orientation, margin_mm: setup.margin_mm }, { paper: "A4", orientation: "landscape", margin_mm: 10 });
 });

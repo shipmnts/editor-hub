@@ -140,6 +140,9 @@ export function cellCss(style?: CellStyle | null): CSSProperties {
 
 export const isRepeating = (p: TableProps) => p.format !== "fixed" && !!p.repeat_list;
 
+// Each row of a repeating table can print its place in the list as {row.no} (1, 2, 3 …).
+export const ROW_NO = "row.no";
+
 // keep_first: the first max_items items print in place with the note under them; the rest go to the annexure.
 // when: "more_than" N items, or "overflows" (the table doesn't fit in the space left on its page).
 export type TableAnnexure = { when: "off" | "more_than" | "overflows"; max_items: number; note: string; heading: string; keep_first?: boolean };
@@ -450,7 +453,7 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
         const text = p.group_heading ? p.group_heading : String(grp.value ?? "—");
         body.push({ key: `g${gi}`, kind: "group", keepNext: true, cells: [{ text, item: grp.items[0], colSpan: p.grid.columns, rowSpan: 1, th: false }] });
       }
-      grp.items.forEach((item, k) => body.push(...itemRows(item, grp.first + k)));
+      grp.items.forEach((item, k) => body.push(...itemRows({ ...item, [ROW_NO]: grp.first + k + 1 }, grp.first + k)));
       if (totalRow !== null) {
         const scope = { ...values, [p.repeat_list]: grp.items };
         const row = templateRow(p, totalRow, `gt${gi}`, "body");
