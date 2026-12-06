@@ -76,7 +76,7 @@ export function TableBarExtras({ table, cell, run }: Props): ReactElement {
         <div className="cms-tbar-panel__label">Text size</div>
         <div className="cms-tbar-panel__row">
           {SIZES.map((s) => (
-            <button key={s.label} type="button" className={(style.size ?? "") === s.value ? "is-on" : ""} onClick={() => setStyle({ size: (s.value || undefined) as Size | undefined })}>
+            <button key={s.label} type="button" className={!style.size_px && (style.size ?? "") === s.value ? "is-on" : ""} onClick={() => setStyle({ size: (s.value || undefined) as Size | undefined, size_px: undefined })}>
               {s.label}
             </button>
           ))}

@@ -1168,9 +1168,10 @@ export function CmsTemplateBuilder({
     ...(mode2 === "values" ? requiredKeys.filter((k) => isEmpty(values[k])).map((k) => index[k]?.label ?? k) : []),
   ];
   const previewState = useMemo<RenderState>(() => ({ ...renderState, mode: "values", values, guides: false, letterHead }), [renderState, values, letterHead]);
+  const basePt = Number(data.root?.props?.base_pt) || 9;
   const fieldsState = useMemo<FieldsState>(
-    () => ({ groups, system: systemVariables, index, readOnly, users: previewUsers, parts: pageParts, letterheads, hidden: applicable.hidden, naUsed: notApplicableUsed, assets: assetList, upload }),
-    [groups, systemVariables, index, readOnly, previewUsers, pageParts, letterheads, applicable, notApplicableUsed, assetList, upload]
+    () => ({ groups, system: systemVariables, index, readOnly, users: previewUsers, parts: pageParts, letterheads, hidden: applicable.hidden, naUsed: notApplicableUsed, assets: assetList, upload, basePt }),
+    [groups, systemVariables, index, readOnly, previewUsers, pageParts, letterheads, applicable, notApplicableUsed, assetList, upload, basePt]
   );
 
   const handleChange = useCallback(

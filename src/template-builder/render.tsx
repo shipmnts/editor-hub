@@ -92,6 +92,8 @@ export type Size = "S" | "M" | "L" | "XL";
 export type Align = "left" | "center" | "right";
 export type BlockStyle = {
   size?: Size;
+  // A text size in CSS px set with the builder's slider; wins over size.
+  size_px?: number;
   bold?: boolean;
   align?: Align;
   color?: string;
@@ -104,9 +106,15 @@ export type BlockStyle = {
 
 export const SIZE_EM: Record<Size, number> = { S: 0.85, M: 1, L: 1.3, XL: 1.75 };
 
+export function fontSizeCss(size?: Size, sizePx?: number): string | undefined {
+  if (sizePx && sizePx > 0) return `${sizePx}px`;
+  return size ? `${SIZE_EM[size]}em` : undefined;
+}
+
 export function styleCss(style: BlockStyle = {}): CSSProperties {
   const css: CSSProperties = {};
-  if (style.size) css.fontSize = `${SIZE_EM[style.size]}em`;
+  const fontSize = fontSizeCss(style.size, style.size_px);
+  if (fontSize) css.fontSize = fontSize;
   if (style.bold) css.fontWeight = 600;
   if (style.align) css.textAlign = style.align;
   if (style.color) css.color = style.color;

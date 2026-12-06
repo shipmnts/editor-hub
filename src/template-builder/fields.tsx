@@ -10,6 +10,7 @@ import { CONDITION_OPS, PRINT_ON, TYPE_QUANTITY, VALUE_FORMATS, type Condition, 
 import { DEFAULT_LIST_MORE, type FormatOptions, type ListJoin } from "./formats";
 import { checkImageFile, type CmsAsset } from "./assets";
 import { lineFormat, setAlign, setList, toggleMark, type Edit, type Mark, type RichAlign } from "./rich";
+import { SIZE_EM, type Size } from "./render";
 
 export type FieldsState = {
   groups: CmsVariableGroup[];
@@ -26,6 +27,8 @@ export type FieldsState = {
   // Uploaded images and the upload call (absent when the host has no asset store).
   assets?: CmsAsset[];
   upload?: (file: File) => Promise<CmsAsset>;
+  // The template's base text size (pt), so a text size preset can be shown in px.
+  basePt?: number;
 };
 
 export const FieldsContext = createContext<FieldsState>({
@@ -134,6 +137,80 @@ export function ListInput({ value, onChange }: { value: string[]; onChange: (v: 
         onChange(parseList(e.target.value));
       }}
     />
+  );
+}
+
+
+// Measures are stored in mm / pt (what the printed page and Word use) and shown in CSS px (96 per inch) with a slider.
+export const PX_PER = { mm: 96 / 25.4, pt: 96 / 72 } as const;
+export type StoredUnit = keyof typeof PX_PER;
+export const toPx = (value: number, unit: StoredUnit) => Math.round(value * PX_PER[unit]);
+export const fromPx = (px: number, unit: StoredUnit) => Math.round((px / PX_PER[unit]) * 100) / 100;
+
+function PxSlider({ px, lo, hi, label, onPx }: { px: number; lo: number; hi: number; label: string; onPx: (px: number) => void }) {
+  const { readOnly } = useFields();
+  const [draft, setDraft] = useState<string | null>(null);
+  const clamp = (n: number) => Math.min(hi, Math.max(lo, Math.round(n)));
+  return (
+    <div className="cms-pxrange">
+      <input type="range" className="cms-pxrange__slider" aria-label={label} min={lo} max={hi} step={1} value={clamp(px)} disabled={readOnly} onChange={(e) => onPx(clamp(Number(e.target.value)))} />
+      <input
+        className="cms-input cms-input--num cms-pxrange__num"
+        type="number"
+        aria-label={`${label} in px`}
+        min={lo}
+        max={hi}
+        step={1}
+        readOnly={readOnly}
+        value={draft ?? String(clamp(px))}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && Number.isFinite(n) && n >= lo && n <= hi) onPx(Math.round(n));
+        }}
+        onBlur={() => setDraft(null)}
+      />
+      <span className="cms-pxrange__unit">px</span>
+    </div>
+  );
+}
+
+// A length kept in mm or pt, edited in px. min / max are in the stored unit.
+export function PxRange({ value, unit, min, max, label = "Size", onChange }: { value: number; unit: StoredUnit; min: number; max: number; label?: string; onChange: (v: number) => void }) {
+  const lo = Math.ceil(min * PX_PER[unit]);
+  const hi = Math.floor(max * PX_PER[unit]);
+  const px = Number.isFinite(value) ? toPx(value, unit) : lo;
+  return <PxSlider px={px} lo={lo} hi={hi} label={label} onPx={(n) => onChange(Math.min(max, Math.max(min, n === lo ? min : fromPx(n, unit))))} />;
+}
+
+export const TEXT_PX = { min: 6, max: 72 } as const;
+const PRESETS: Size[] = ["S", "M", "L", "XL"];
+
+// Text size: a px slider, plus the S / M / L / XL presets (relative to the template's base size) saved designs use.
+export function TextSizeRange({ size, sizePx, onChange }: { size?: Size; sizePx?: number; onChange: (patch: { size?: Size; size_px?: number }) => void }) {
+  const { readOnly, basePt } = useFields();
+  const basePx = ((basePt ?? 9) * 96) / 72;
+  const px = sizePx && sizePx > 0 ? sizePx : Math.round(SIZE_EM[size ?? "M"] * basePx);
+  return (
+    <div className="cms-textsize">
+      <PxSlider px={px} lo={TEXT_PX.min} hi={TEXT_PX.max} label="Text size" onPx={(n) => onChange({ size: undefined, size_px: n })} />
+      <div className="cms-seg cms-textsize__presets" role="radiogroup" aria-label="Text size presets">
+        {PRESETS.map((p) => (
+          <button
+            key={p}
+            type="button"
+            role="radio"
+            aria-checked={!sizePx && (size ?? "M") === p}
+            className={!sizePx && (size ?? "M") === p ? "is-on" : ""}
+            disabled={readOnly}
+            title={`${Math.round(SIZE_EM[p] * basePx)} px`}
+            onClick={() => onChange({ size: p === "M" ? undefined : p, size_px: undefined })}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -1036,17 +1113,8 @@ function CellSettings({
           ]}
         />
       </Row>
-      <Row label="Text size">
-        <Seg
-          value={style.size ?? "M"}
-          onChange={(size) => up({ size: size === "M" ? undefined : size })}
-          options={[
-            { value: "S", label: "S" },
-            { value: "M", label: "M" },
-            { value: "L", label: "L" },
-            { value: "XL", label: "XL" },
-          ]}
-        />
+      <Row label="Text size" hint="Slide or type a size in px, or pick a preset (relative to the base text size).">
+        <TextSizeRange size={style.size} sizePx={style.size_px} onChange={(patch) => up(patch)} />
       </Row>
       <Row label="Text colour · fill">
         <div className="cms-rule__line">
@@ -1074,15 +1142,15 @@ function CellSettings({
         onChange={(format, format_options) => up({ format: format === "auto" ? undefined : format, format_options })}
       />
       <div className="cms-panel-sub">{range.r1 === range.r2 ? `Row ${range.r1 + 1}` : `Rows ${range.r1 + 1}–${range.r2 + 1}`}</div>
-      <Row label="Minimum height (mm)" hint="0 = as tall as the text.">
-        <NumberInput value={height} min={0} max={200} step={1} onChange={setHeight} />
+      <Row label="Minimum height (px)" hint="0 = as tall as the text.">
+        <PxRange value={height} unit="mm" min={0} max={200} label="Minimum height" onChange={setHeight} />
       </Row>
       <div className="cms-panel-sub">Column {letter(at.c)}</div>
       <Row label="This cell spans" hint="How many columns, starting here. Use it for titles over a group of columns or a long label row.">
         <NumberInput value={span} min={1} max={columns - at.c} step={1} onChange={(n) => onRows(rows.map((row, r) => (r === at.r ? setSpan(row, columns, at.c, n) : row)))} />
       </Row>
-      <Row label="Width (mm)" hint="0 = share the space left. Set mm on any column and the relative widths are ignored.">
-        <NumberInput value={col.width_mm ?? 0} min={0} max={400} step={1} onChange={(width_mm) => setCol({ width_mm })} />
+      <Row label="Width (px)" hint="0 = share the space left. Set a width on any column and the relative widths are ignored.">
+        <PxRange value={col.width_mm ?? 0} unit="mm" min={0} max={400} label="Column width" onChange={(width_mm) => setCol({ width_mm })} />
       </Row>
       <Row
         label="Repeat this column for each"
@@ -1090,8 +1158,8 @@ function CellSettings({
       >
         <VariableSelect value={col.repeat_list ?? ""} onChange={(repeat_list) => setCol({ repeat_list })} filter={(v) => v.type === "list"} allowNone />
       </Row>
-      <Row label="Minimum width (mm)" hint="0 = none. The column never prints narrower, also when columns share the width or are sized to their content.">
-        <NumberInput value={col.min_width_mm ?? 0} min={0} max={200} step={1} onChange={(min_width_mm) => setCol({ min_width_mm })} />
+      <Row label="Minimum width (px)" hint="0 = none. The column never prints narrower, also when columns share the width or are sized to their content.">
+        <PxRange value={col.min_width_mm ?? 0} unit="mm" min={0} max={200} label="Minimum column width" onChange={(min_width_mm) => setCol({ min_width_mm })} />
       </Row>
       <Toggle checked={!!col.hide_if_empty} onChange={(hide_if_empty) => setCol({ hide_if_empty })} label="Hide this column when it is empty on every row" />
       <Row label="Show this column only when" hint="For example, a print option such as Show tax details is Yes.">

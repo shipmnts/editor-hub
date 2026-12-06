@@ -3,7 +3,7 @@ import { PagesPicker } from "./pagesUi";
 import { columnFocus } from "./cellFocus";
 import { letterheadDefaults, PINNED_TYPES, type LetterheadLine, type RootProps } from "./config";
 import { plainToRich, richToPlain } from "./rich";
-import { AssetPicker, FormatEditor, NumberInput, Row, RuleGroupEditor, RulesEditor, Seg, Select, TableGridEditor, TextInput, TextWithVariables, Toggle, useFields, VariableSelect } from "./fields";
+import { AssetPicker, FormatEditor, NumberInput, PxRange, Row, RuleGroupEditor, RulesEditor, Seg, Select, TableGridEditor, TextInput, TextSizeRange, TextWithVariables, toPx, Toggle, useFields, VariableSelect } from "./fields";
 import type { BlockStyle } from "./render";
 import { annexureDefaults, TABLE_FORMATS, type TableProps } from "./table";
 import {
@@ -285,8 +285,8 @@ function LetterheadContent({ p, set }: { p: Props; set: Set }) {
             </Row>
           )}
           {p.logo !== "none" && (
-            <Row label="Logo width (mm)">
-              <NumberInput value={p.logo_mm} min={6} max={80} onChange={(logo_mm) => set({ logo_mm })} />
+            <Row label="Logo width (px)">
+              <PxRange value={p.logo_mm} unit="mm" min={6} max={80} label="Logo width" onChange={(logo_mm) => set({ logo_mm })} />
             </Row>
           )}
           <div className="cms-row__label">Show</div>
@@ -310,8 +310,8 @@ function LetterheadContent({ p, set }: { p: Props; set: Set }) {
         />
       </Row>
       <PagesPicker rules={p.rules} set={(rules) => set({ rules })} />
-      <Row label="Height (mm)" hint="0 = as tall as its content.">
-        <NumberInput value={p.height_mm ?? 0} min={0} max={80} onChange={(height_mm) => set({ height_mm })} />
+      <Row label="Height (px)" hint="0 = as tall as its content.">
+        <PxRange value={p.height_mm ?? 0} unit="mm" min={0} max={80} label="Height" onChange={(height_mm) => set({ height_mm })} />
       </Row>
       <Row label="Divider under it">
         <Seg value={p.divider ?? "thin"} onChange={(divider) => set({ divider })} options={DIVIDERS} />
@@ -442,8 +442,8 @@ function ColumnsContent({ p, set }: { p: Props & { layout: ColumnsLayout; widths
       <div className="cms-row__hint">
         {count} column{count > 1 ? "s" : ""}: {columnPercents(p).map((w) => `${Math.round(w)}%`).join(" · ")}. Fewer columns move the blocks of the removed ones into the last column.
       </div>
-      <Row label="Gap between columns (mm)">
-        <NumberInput value={p.gap_mm ?? 3} min={0} max={20} step={0.5} onChange={(gap_mm) => set({ gap_mm })} />
+      <Row label="Gap between columns (px)">
+        <PxRange value={p.gap_mm ?? 3} unit="mm" min={0} max={20} label="Gap between columns" onChange={(gap_mm) => set({ gap_mm })} />
       </Row>
       <Row label="Vertical align">
         <Seg
@@ -520,8 +520,8 @@ function OneColumn({ p, set, count }: { p: Props; set: Set; count: number }) {
           )}
         </span>
       </Row>
-      <Row label="Padding (mm)" hint="0 = the row's gap.">
-        <NumberInput value={style.padding_mm ?? 0} min={0} max={20} step={0.5} onChange={(padding_mm) => look({ padding_mm: padding_mm || undefined })} />
+      <Row label="Padding (px)" hint="0 = the row's gap.">
+        <PxRange value={style.padding_mm ?? 0} unit="mm" min={0} max={20} label="Padding" onChange={(padding_mm) => look({ padding_mm: padding_mm || undefined })} />
       </Row>
       <Row label="Vertical align">
         <Seg
@@ -579,14 +579,14 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
           ]}
         />
       </Row>
-      <Row label="From the side edge (mm)" hint="To the middle of the text. Keep it inside the page margin so it never covers the content.">
-        <NumberInput value={p.offset_mm} min={2} max={40} step={0.5} onChange={(offset_mm) => set({ offset_mm })} />
+      <Row label="From the side edge (px)" hint="To the middle of the text. Keep it inside the page margin so it never covers the content.">
+        <PxRange value={p.offset_mm} unit="mm" min={2} max={40} label="From the side edge" onChange={(offset_mm) => set({ offset_mm })} />
       </Row>
-      <Row label="From the top and bottom edges (mm)">
-        <NumberInput value={p.inset_mm} min={0} max={100} step={1} onChange={(inset_mm) => set({ inset_mm })} />
+      <Row label="From the top and bottom edges (px)">
+        <PxRange value={p.inset_mm} unit="mm" min={0} max={100} label="From the top and bottom edges" onChange={(inset_mm) => set({ inset_mm })} />
       </Row>
-      <Row label="Size (pt)">
-        <NumberInput value={p.size_pt} min={5} max={24} step={0.5} onChange={(size_pt) => set({ size_pt })} />
+      <Row label="Size (px)">
+        <PxRange value={p.size_pt} unit="pt" min={5} max={24} label="Size" onChange={(size_pt) => set({ size_pt })} />
       </Row>
       <Toggle checked={!!p.bold} onChange={(bold) => set({ bold })} label="Bold" />
       <Row label="Colour">
@@ -694,11 +694,11 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
           <TextInput value={p.url} onChange={(url) => set({ url })} placeholder="https://… or data:image/…" />
         </Row>
       )}
-      <Row label="Width (mm)">
-        <NumberInput value={p.width_mm} min={5} max={190} onChange={(width_mm) => set({ width_mm })} />
+      <Row label="Width (px)">
+        <PxRange value={p.width_mm} unit="mm" min={5} max={190} label="Width" onChange={(width_mm) => set({ width_mm })} />
       </Row>
-      <Row label="Height (mm)" hint="0 = keep the image's own proportions.">
-        <NumberInput value={p.height_mm ?? 0} min={0} max={250} onChange={(height_mm) => set({ height_mm: height_mm || undefined })} />
+      <Row label="Height (px)" hint="0 = keep the image's own proportions.">
+        <PxRange value={p.height_mm ?? 0} unit="mm" min={0} max={250} label="Height" onChange={(height_mm) => set({ height_mm: height_mm || undefined })} />
       </Row>
       {(p.height_mm ?? 0) > 0 && (
         <Row label="Fit in the box">
@@ -736,8 +736,8 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
       <Row label="Print above">
         <TextWithVariables value={p.above} onChange={(above) => set({ above })} />
       </Row>
-      <Row label="Space for signing (mm)">
-        <NumberInput value={p.space_mm} min={0} max={50} onChange={(space_mm) => set({ space_mm })} />
+      <Row label="Space for signing (px)">
+        <PxRange value={p.space_mm} unit="mm" min={0} max={50} label="Space for signing" onChange={(space_mm) => set({ space_mm })} />
       </Row>
       <Row label="Signature image">
         <VariableSelect value={p.image_key} onChange={(image_key) => set({ image_key })} filter={(v) => v.type === "image_url"} allowNone />
@@ -776,14 +776,14 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
           <TextWithVariables value={p.text} onChange={(text) => set({ text })} />
         </Row>
       )}
-      <Row label="Size (mm)">
-        <NumberInput value={p.size_mm} min={10} max={80} onChange={(size_mm) => set({ size_mm })} />
+      <Row label="Size (px)">
+        <PxRange value={p.size_mm} unit="mm" min={10} max={80} label="Size" onChange={(size_mm) => set({ size_mm })} />
       </Row>
-      <Row label="From the right (mm)">
-        <NumberInput value={p.right_mm} min={0} max={200} onChange={(right_mm) => set({ right_mm })} />
+      <Row label="From the right (px)">
+        <PxRange value={p.right_mm} unit="mm" min={0} max={200} label="From the right" onChange={(right_mm) => set({ right_mm })} />
       </Row>
-      <Row label="From the bottom (mm)">
-        <NumberInput value={p.bottom_mm} min={0} max={290} onChange={(bottom_mm) => set({ bottom_mm })} />
+      <Row label="From the bottom (px)">
+        <PxRange value={p.bottom_mm} unit="mm" min={0} max={290} label="From the bottom" onChange={(bottom_mm) => set({ bottom_mm })} />
       </Row>
       <Row label="Tilt (degrees)">
         <NumberInput value={p.rotate} min={-45} max={45} onChange={(rotate) => set({ rotate })} />
@@ -804,8 +804,8 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
       <Row label="Strength (%)">
         <NumberInput value={p.opacity} min={3} max={40} onChange={(opacity) => set({ opacity })} />
       </Row>
-      <Row label="Size (pt)">
-        <NumberInput value={p.size_pt} min={24} max={200} onChange={(size_pt) => set({ size_pt })} />
+      <Row label="Size (px)">
+        <PxRange value={p.size_pt} unit="pt" min={24} max={200} label="Size" onChange={(size_pt) => set({ size_pt })} />
       </Row>
       <Row label="Tilt (degrees)">
         <NumberInput value={p.rotate} min={-90} max={90} onChange={(rotate) => set({ rotate })} />
@@ -884,8 +884,8 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
       <Row label="Content" hint="A link or number; type { to add a field, e.g. a tracking link with the job no.">
         <TextWithVariables value={p.content} onChange={(content) => set({ content })} />
       </Row>
-      <Row label="Size (mm)">
-        <NumberInput value={p.size_mm} min={10} max={80} onChange={(size_mm) => set({ size_mm })} />
+      <Row label="Size (px)">
+        <PxRange value={p.size_mm} unit="mm" min={10} max={80} label="Size" onChange={(size_mm) => set({ size_mm })} />
       </Row>
       <Row label="Caption">
         <TextWithVariables value={p.caption} onChange={(caption) => set({ caption })} />
@@ -935,21 +935,21 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
           ]}
         />
       </Row>
-      <Row label="Thickness (pt)">
-        <NumberInput value={p.thickness_pt} min={0.25} max={4} step={0.25} onChange={(thickness_pt) => set({ thickness_pt })} />
+      <Row label="Thickness (px)">
+        <PxRange value={p.thickness_pt} unit="pt" min={0.25} max={4} label="Thickness" onChange={(thickness_pt) => set({ thickness_pt })} />
       </Row>
       <Row label="Length (% of the width)" hint="Position it with Style › Align. Colour and the space below are in Style too.">
         <NumberInput value={p.length_pct ?? 100} min={5} max={100} step={5} onChange={(length_pct) => set({ length_pct })} />
       </Row>
-      <Row label="Space above (mm)">
-        <NumberInput value={p.space_above_mm ?? 0} min={0} max={30} step={0.5} onChange={(space_above_mm) => set({ space_above_mm })} />
+      <Row label="Space above (px)">
+        <PxRange value={p.space_above_mm ?? 0} unit="mm" min={0} max={30} label="Space above" onChange={(space_above_mm) => set({ space_above_mm })} />
       </Row>
     </>
   ),
   Spacer: (p, set) => (
     <>
-      <Row label="Height (mm)" hint="Empty space between two blocks.">
-        <NumberInput value={p.height_mm} min={1} max={100} onChange={(height_mm) => set({ height_mm })} />
+      <Row label="Height (px)" hint="Empty space between two blocks.">
+        <PxRange value={p.height_mm} unit="mm" min={1} max={100} label="Height" onChange={(height_mm) => set({ height_mm })} />
       </Row>
       <Toggle
         checked={!!p.collapse_if_next_hidden}
@@ -965,17 +965,8 @@ export function StyleTab({ style = {}, set, table }: { style?: BlockStyle; set: 
   const up = (patch: Partial<BlockStyle>) => set({ ...style, ...patch });
   return (
     <>
-      <Row label="Text size">
-        <Seg
-          value={style.size ?? "M"}
-          onChange={(size) => up({ size })}
-          options={[
-            { value: "S", label: "S" },
-            { value: "M", label: "M" },
-            { value: "L", label: "L" },
-            { value: "XL", label: "XL" },
-          ]}
-        />
+      <Row label="Text size" hint="Slide or type a size in px, or pick a preset (relative to the base text size).">
+        <TextSizeRange size={style.size} sizePx={style.size_px} onChange={(patch) => up(patch)} />
       </Row>
       <Row label="Align">
         <Seg value={style.align ?? "left"} onChange={(align) => up({ align })} options={[...ALIGN]} />
@@ -993,11 +984,11 @@ export function StyleTab({ style = {}, set, table }: { style?: BlockStyle; set: 
           ]}
         />
       </Row>
-      <Row label="Padding (mm)">
-        <NumberInput value={style.padding_mm ?? 0} min={0} max={10} step={0.5} onChange={(padding_mm) => up({ padding_mm })} />
+      <Row label="Padding (px)">
+        <PxRange value={style.padding_mm ?? 0} unit="mm" min={0} max={10} label="Padding" onChange={(padding_mm) => up({ padding_mm })} />
       </Row>
-      <Row label="Space after (mm)">
-        <NumberInput value={style.space_after_mm ?? 2} min={0} max={20} step={0.5} onChange={(space_after_mm) => up({ space_after_mm })} />
+      <Row label="Space after (px)">
+        <PxRange value={style.space_after_mm ?? 2} unit="mm" min={0} max={20} label="Space after" onChange={(space_after_mm) => up({ space_after_mm })} />
       </Row>
       <Row label="Text colour · fill">
         <div className="cms-rule__line">
@@ -1028,24 +1019,22 @@ export function StyleTab({ style = {}, set, table }: { style?: BlockStyle; set: 
               options={[
                 { value: "full", label: "Full" },
                 { value: "percent", label: "%" },
-                { value: "mm", label: "mm" },
+                { value: "mm", label: "px" },
                 { value: "auto", label: "Fit content" },
               ]}
             />
           </Row>
           {(table.p.width === "percent" || table.p.width === "mm") && (
-            <Row label={table.p.width === "percent" ? "Width (% of the space between the margins)" : "Width (mm)"}>
-              <NumberInput
-                value={table.p.width_value ?? 0}
-                min={1}
-                max={table.p.width === "percent" ? 100 : 400}
-                step={1}
-                onChange={(width_value) => table.set({ width_value })}
-              />
+            <Row label={table.p.width === "percent" ? "Width (% of the space between the margins)" : "Width (px)"}>
+              {table.p.width === "percent" ? (
+                <NumberInput value={table.p.width_value ?? 0} min={1} max={100} step={1} onChange={(width_value) => table.set({ width_value })} />
+              ) : (
+                <PxRange value={table.p.width_value ?? 0} unit="mm" min={1} max={400} label="Table width" onChange={(width_value) => table.set({ width_value })} />
+              )}
             </Row>
           )}
           {table.p.width === "mm" && mmColumns(table.p) > (table.p.width_value ?? 0) && (
-            <div className="cms-row__hint cms-hint--warn">The columns set in mm add up to {mmColumns(table.p)} mm, wider than the table, so the table grows to fit them.</div>
+            <div className="cms-row__hint cms-hint--warn">The column widths add up to {toPx(mmColumns(table.p), "mm")} px, wider than the table, so the table grows to fit them.</div>
           )}
           {table.p.width && table.p.width !== "full" && (
             <Row label="Position on the page">
@@ -1155,8 +1144,8 @@ export function StyleTab({ style = {}, set, table }: { style?: BlockStyle; set: 
                 />
               </Row>
               {table.p.wide?.when_too_wide === "shrink" && (
-                <Row label="Smallest text (pt)">
-                  <NumberInput value={table.p.wide.min_text_pt} min={4} max={12} step={0.5} onChange={(min_text_pt) => table.set({ wide: { ...table.p.wide!, min_text_pt } })} />
+                <Row label="Smallest text (px)">
+                  <PxRange value={table.p.wide.min_text_pt} unit="pt" min={4} max={12} label="Smallest text" onChange={(min_text_pt) => table.set({ wide: { ...table.p.wide!, min_text_pt } })} />
                 </Row>
               )}
               {table.p.wide?.when_too_wide === "split" && (
@@ -1221,11 +1210,11 @@ export function RootPanel({
                 ]}
               />
             </Row>
-            <Row label="Margins (mm)">
-              <NumberInput value={root.margin_mm} min={0} max={40} onChange={(margin_mm) => set({ margin_mm })} />
+            <Row label="Margins (px)">
+              <PxRange value={root.margin_mm} unit="mm" min={0} max={40} label="Margins" onChange={(margin_mm) => set({ margin_mm })} />
             </Row>
-            <Row label="Base text size (pt)">
-              <NumberInput value={root.base_pt} min={6} max={14} step={0.5} onChange={(base_pt) => set({ base_pt })} />
+            <Row label="Base text size (px)">
+              <PxRange value={root.base_pt} unit="pt" min={6} max={14} label="Base text size" onChange={(base_pt) => set({ base_pt })} />
             </Row>
             <Row label="Font">
               <Select
@@ -1261,8 +1250,8 @@ export function RootPanel({
           </>
         ) : (
           <>
-            <Row label="Start a block on a new page when less than (mm) is left" hint="0 = fill each page.">
-              <NumberInput value={root.min_left_mm} min={0} max={150} onChange={(min_left_mm) => set({ min_left_mm })} />
+            <Row label="Start a block on a new page when less than this is left (px)" hint="0 = fill each page.">
+              <PxRange value={root.min_left_mm} unit="mm" min={0} max={150} label="Space left before a new page" onChange={(min_left_mm) => set({ min_left_mm })} />
             </Row>
             <p className="cms-tb-hint">
               Per block: <b>Rules › Print on</b> repeats a block at the top of every page, from page 2, or keeps it for the last page. Per table: <b>Style › When the table runs onto the next page</b>. Use a <b>Page break</b> block to force a new page. Page numbers: put a <b>Page no.</b> in the Footer. Open <b>Preview</b> to see the result.

@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactElement } from "react";
 import { cellFocus } from "./cellFocus";
 import type { CmsValues } from "./types";
-import { Block, CanvasContext, linesWithValues, SIZE_EM, TokenText, useRenderState, type Align, type BlockStyle, type RenderState, type Size } from "./render";
+import { Block, CanvasContext, fontSizeCss, linesWithValues, TokenText, useRenderState, type Align, type BlockStyle, type RenderState, type Size } from "./render";
 import { evaluateGroup, formatValue, isEmpty, splitTokens, type RuleGroup, type Rules, type ValueFormat } from "./values";
 import type { FormatOptions } from "./formats";
 import { applyMinWidths, expandColumns, spanCells, toPercents, wideChunks, type ColumnExpansion } from "./grid";
@@ -16,6 +16,7 @@ export type CellStyle = {
   align?: Align;
   valign?: "top" | "middle" | "bottom";
   size?: Size;
+  size_px?: number;
   color?: string;
   fill?: string;
   border?: { top?: BorderSide; right?: BorderSide; bottom?: BorderSide; left?: BorderSide };
@@ -127,7 +128,8 @@ export function cellCss(style?: CellStyle | null): CSSProperties {
   if (style.italic) css.fontStyle = "italic";
   if (style.align) css.textAlign = style.align;
   if (style.valign) css.verticalAlign = style.valign;
-  if (style.size) css.fontSize = `${SIZE_EM[style.size]}em`;
+  const fontSize = fontSizeCss(style.size, style.size_px);
+  if (fontSize) css.fontSize = fontSize;
   if (style.color) css.color = style.color;
   if (style.fill) css.background = style.fill;
   const b = style.border || {};

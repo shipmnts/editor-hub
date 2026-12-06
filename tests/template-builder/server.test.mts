@@ -249,3 +249,33 @@ test("a several-lines text option prints with its line breaks", opts, () => {
   assert.match(html, /The Manager\nICD Khodiyar/);
   assert.match(server.renderHtml(ml, {}, { css: "", fragment: true, printOptions: { to: "Customs\nMundra" } }), /Customs\nMundra/);
 });
+
+test("a text size set with the px slider prints in px, in blocks and table cells; presets stay relative", opts, () => {
+  const sized = {
+    engine: "puck",
+    engine_version: "0.23.0",
+    content: {
+      root: { props: { paper: "A4", base_pt: 9 } },
+      content: [
+        { type: "Text", props: { id: "px", text: "Big", style: { size_px: 22 }, rules: { print_on: "once" } } },
+        { type: "Text", props: { id: "preset", text: "Large", style: { size: "L" }, rules: { print_on: "once" } } },
+        {
+          type: "Table",
+          props: {
+            id: "tb",
+            grid: { columns: 1, rows: [{ cells: ["Cell"], styles: [{ size_px: 15 }] }] },
+            format: "fixed",
+            header_rows: 0,
+            repeat_list: "",
+            style: {},
+            rules: { print_on: "once" },
+          },
+        },
+      ],
+    },
+  };
+  const html: string = server.renderHtml(sized, {}, { css: "", fragment: true });
+  assert.match(html, /font-size:22px[^>]*>[\s\S]*?Big/);
+  assert.match(html, /font-size:1\.3em[^>]*>[\s\S]*?Large/);
+  assert.match(html, /font-size:15px[^>]*>[\s\S]*?Cell/);
+});
