@@ -82,6 +82,7 @@ export type CmsPrintOption = {
     source?: string;
     columns?: string[];
     required?: boolean;
+    multiline?: boolean;
     group?: string;
     help?: string;
 };
