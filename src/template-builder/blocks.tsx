@@ -333,13 +333,21 @@ export function PageNoBlock(p: PageNoProps & Editing) {
   const { page } = useRenderState();
   const today = formatValue(new Date().toISOString(), { key: "", label: "", type: "date", groupLabel: "" }, p.date_format === "auto" ? "date" : p.date_format);
   const offset = (p.start_at ?? 1) - 1;
-  const text = (p.text || "")
-    .replace(/\{page\}/g, String((page?.number ?? 1) + offset))
-    .replace(/\{pages\}/g, String((page?.total ?? 1) + offset))
-    .replace(/\{today\}/g, today);
+  const numbers: Record<string, number> = { "{page}": (page?.number ?? 1) + offset, "{pages}": (page?.total ?? 1) + offset };
+  // data-cms-field lets the Word file use real page-number fields (they follow edits made in Word); a block that
+  // starts at another number keeps typed numbers, which a plain field cannot offset.
+  const parts = (p.text || "").replace(/\{today\}/g, today).split(/(\{page\}|\{pages\})/);
   return (
     <Block rules={p.rules} style={p.style} editing={p.editing} usedKeys={p.usedKeys}>
-      <TokenText text={text} />
+      {parts.map((part, i) =>
+        part in numbers ? (
+          <span key={i} data-cms-field={offset ? undefined : part === "{page}" ? "page" : "pages"}>
+            {numbers[part]}
+          </span>
+        ) : (
+          part && <TokenText key={i} text={part} />
+        )
+      )}
     </Block>
   );
 }

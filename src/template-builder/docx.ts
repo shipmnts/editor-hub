@@ -37,6 +37,7 @@ import {
   type IBorderOptions,
   type ISectionOptions,
   type ParagraphChild,
+  PageNumber,
 } from "docx";
 import { pageSize, type PageSetup } from "./paper";
 
@@ -170,6 +171,8 @@ async function inlineRuns(el: Element, out: ParagraphChild[]) {
     }
     if (!(node instanceof Element) || hidden(node)) continue;
     if (node.tagName === "BR") out.push(new TextRun({ text: "", break: 1 }));
+    else if (node.getAttribute("data-cms-field") === "page") out.push(new TextRun({ children: [PageNumber.CURRENT], ...runStyle(node) }));
+    else if (node.getAttribute("data-cms-field") === "pages") out.push(new TextRun({ children: [PageNumber.TOTAL_PAGES], ...runStyle(node) }));
     else if (node.tagName === "IMG" || node.tagName.toLowerCase() === "svg") {
       const img = await imageRun(node);
       if (img) out.push(img);
