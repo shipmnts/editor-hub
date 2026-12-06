@@ -11,6 +11,7 @@ export type CellStyle = {
     align?: Align;
     valign?: "top" | "middle" | "bottom";
     size?: Size;
+    size_px?: number;
     color?: string;
     fill?: string;
     border?: {

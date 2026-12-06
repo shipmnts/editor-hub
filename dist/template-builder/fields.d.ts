@@ -6,6 +6,7 @@ import type { CellStyle, TableGrid } from "./table";
 import { type RuleGroup, type Rules, type ValueFormat, type VariableIndex } from "./values";
 import { type FormatOptions } from "./formats";
 import { type CmsAsset } from "./assets";
+import { type Size } from "./render";
 export type FieldsState = {
     groups: CmsVariableGroup[];
     system: CmsVariable[];
@@ -24,6 +25,7 @@ export type FieldsState = {
     naUsed?: string[];
     assets?: CmsAsset[];
     upload?: (file: File) => Promise<CmsAsset>;
+    basePt?: number;
 };
 export declare const FieldsContext: import("react").Context<FieldsState>;
 export declare const useFields: () => FieldsState;
@@ -55,6 +57,33 @@ export declare const parseList: (text: string) => string[];
 export declare function ListInput({ value, onChange }: {
     value: string[];
     onChange: (v: string[]) => void;
+}): import("react").JSX.Element;
+export declare const PX_PER: {
+    readonly mm: number;
+    readonly pt: number;
+};
+export type StoredUnit = keyof typeof PX_PER;
+export declare const toPx: (value: number, unit: StoredUnit) => number;
+export declare const fromPx: (px: number, unit: StoredUnit) => number;
+export declare function PxRange({ value, unit, min, max, label, onChange }: {
+    value: number;
+    unit: StoredUnit;
+    min: number;
+    max: number;
+    label?: string;
+    onChange: (v: number) => void;
+}): import("react").JSX.Element;
+export declare const TEXT_PX: {
+    readonly min: 6;
+    readonly max: 72;
+};
+export declare function TextSizeRange({ size, sizePx, onChange }: {
+    size?: Size;
+    sizePx?: number;
+    onChange: (patch: {
+        size?: Size;
+        size_px?: number;
+    }) => void;
 }): import("react").JSX.Element;
 export declare function NumberInput({ value, onChange, min, max, step }: {
     value: number;

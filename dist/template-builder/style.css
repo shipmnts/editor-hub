@@ -4822,6 +4822,14 @@ body:has(> #frame-root) {
   padding-left: 22px;
 }
 
+/* px slider + number for sizes and lengths (stored in mm / pt, shown in px) */
+.cms-pxrange { display: flex; align-items: center; gap: 8px; width: 100%; }
+.cms-pxrange__slider { flex: 1 1 auto; min-width: 60px; accent-color: var(--cms-accent, #1f6feb); }
+.cms-pxrange__num.cms-input--num { width: 64px; flex: 0 0 64px; }
+.cms-pxrange__unit { color: #6b7280; font-size: 12px; }
+.cms-textsize { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.cms-textsize__presets button { min-width: 34px; }
+
 /* Puck's stylesheet without its remote font import: documents and the editor load nothing from another domain (the
    print service may have no internet access, and a Content Security Policy would block it). */
 

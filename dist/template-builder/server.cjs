@@ -3925,10 +3925,16 @@ const RenderContext = (0,external_react_namespaceObject.createContext)({
 });
 const useRenderState = () => (0,external_react_namespaceObject.useContext)(RenderContext);
 const SIZE_EM = { S: 0.85, M: 1, L: 1.3, XL: 1.75 };
+function fontSizeCss(size, sizePx) {
+    if (sizePx && sizePx > 0)
+        return `${sizePx}px`;
+    return size ? `${SIZE_EM[size]}em` : undefined;
+}
 function styleCss(style = {}) {
     const css = {};
-    if (style.size)
-        css.fontSize = `${SIZE_EM[style.size]}em`;
+    const fontSize = fontSizeCss(style.size, style.size_px);
+    if (fontSize)
+        css.fontSize = fontSize;
     if (style.bold)
         css.fontWeight = 600;
     if (style.align)
@@ -4972,6 +4978,8 @@ const useUi = () => useContext(UiContext);
 /* unused harmony import specifier */ var fields_toggleMark;
 /* unused harmony import specifier */ var fields_setList;
 /* unused harmony import specifier */ var fields_setAlign;
+/* unused harmony import specifier */ var fields_SIZE_EM;
+
 
 
 
@@ -5053,6 +5061,37 @@ function ListInput({ value, onChange }) {
             setText(e.target.value);
             onChange(parseList(e.target.value));
         } }));
+}
+// Measures are stored in mm / pt (what the printed page and Word use) and shown in CSS px (96 per inch) with a slider.
+const PX_PER = (/* unused pure expression or super */ null && ({ mm: 96 / 25.4, pt: 96 / 72 }));
+const toPx = (value, unit) => Math.round(value * PX_PER[unit]);
+const fromPx = (px, unit) => Math.round((px / PX_PER[unit]) * 100) / 100;
+function PxSlider({ px, lo, hi, label, onPx }) {
+    const { readOnly } = useFields();
+    const [draft, setDraft] = useState(null);
+    const clamp = (n) => Math.min(hi, Math.max(lo, Math.round(n)));
+    return (_jsxs("div", { className: "cms-pxrange", children: [_jsx("input", { type: "range", className: "cms-pxrange__slider", "aria-label": label, min: lo, max: hi, step: 1, value: clamp(px), disabled: readOnly, onChange: (e) => onPx(clamp(Number(e.target.value))) }), _jsx("input", { className: "cms-input cms-input--num cms-pxrange__num", type: "number", "aria-label": `${label} in px`, min: lo, max: hi, step: 1, readOnly: readOnly, value: draft ?? String(clamp(px)), onChange: (e) => {
+                    setDraft(e.target.value);
+                    const n = Number(e.target.value);
+                    if (e.target.value !== "" && Number.isFinite(n) && n >= lo && n <= hi)
+                        onPx(Math.round(n));
+                }, onBlur: () => setDraft(null) }), _jsx("span", { className: "cms-pxrange__unit", children: "px" })] }));
+}
+// A length kept in mm or pt, edited in px. min / max are in the stored unit.
+function PxRange({ value, unit, min, max, label = "Size", onChange }) {
+    const lo = Math.ceil(min * PX_PER[unit]);
+    const hi = Math.floor(max * PX_PER[unit]);
+    const px = Number.isFinite(value) ? toPx(value, unit) : lo;
+    return _jsx(PxSlider, { px: px, lo: lo, hi: hi, label: label, onPx: (n) => onChange(Math.min(max, Math.max(min, n === lo ? min : fromPx(n, unit)))) });
+}
+const TEXT_PX = (/* unused pure expression or super */ null && ({ min: 6, max: 72 }));
+const PRESETS = (/* unused pure expression or super */ null && (["S", "M", "L", "XL"]));
+// Text size: a px slider, plus the S / M / L / XL presets (relative to the template's base size) saved designs use.
+function TextSizeRange({ size, sizePx, onChange }) {
+    const { readOnly, basePt } = useFields();
+    const basePx = ((basePt ?? 9) * 96) / 72;
+    const px = sizePx && sizePx > 0 ? sizePx : Math.round(fields_SIZE_EM[size ?? "M"] * basePx);
+    return (_jsxs("div", { className: "cms-textsize", children: [_jsx(PxSlider, { px: px, lo: TEXT_PX.min, hi: TEXT_PX.max, label: "Text size", onPx: (n) => onChange({ size: undefined, size_px: n }) }), _jsx("div", { className: "cms-seg cms-textsize__presets", role: "radiogroup", "aria-label": "Text size presets", children: PRESETS.map((p) => (_jsx("button", { type: "button", role: "radio", "aria-checked": !sizePx && (size ?? "M") === p, className: !sizePx && (size ?? "M") === p ? "is-on" : "", disabled: readOnly, title: `${Math.round(fields_SIZE_EM[p] * basePx)} px`, onClick: () => onChange({ size: p === "M" ? undefined : p, size_px: undefined }), children: p }, p))) })] }));
 }
 function NumberInput({ value, onChange, min, max, step }) {
     const { readOnly } = useFields();
@@ -5479,12 +5518,7 @@ function CellSettings({ rows, cols, columns, range, at, onRows, onCols, }) {
                         { value: "top", label: "Top" },
                         { value: "middle", label: "Middle" },
                         { value: "bottom", label: "Bottom" },
-                    ] }) }), _jsx(Row, { label: "Text size", children: _jsx(Seg, { value: style.size ?? "M", onChange: (size) => up({ size: size === "M" ? undefined : size }), options: [
-                        { value: "S", label: "S" },
-                        { value: "M", label: "M" },
-                        { value: "L", label: "L" },
-                        { value: "XL", label: "XL" },
-                    ] }) }), _jsx(Row, { label: "Text colour \u00B7 fill", children: _jsxs("div", { className: "cms-rule__line", children: [_jsx("input", { type: "color", className: "cms-color", "aria-label": "Text colour", value: style.color ?? "#111111", onChange: (e) => up({ color: e.target.value === "#111111" ? undefined : e.target.value }) }), _jsx("input", { type: "color", className: "cms-color", "aria-label": "Fill", value: style.fill ?? "#ffffff", onChange: (e) => up({ fill: e.target.value === "#ffffff" ? undefined : e.target.value }) }), (style.color || style.fill) && (_jsx("button", { type: "button", className: "cms-linkbtn", onClick: () => up({ color: undefined, fill: undefined }), children: "Clear" }))] }) }), _jsx(Row, { label: "Lines", hint: "Lines are shared with the next cell, so remove them on both cells to hide a line.", children: _jsx(Select, { value: preset, options: [...BORDER_PRESETS.map((b) => ({ value: b.value, label: b.label })), ...(preset === "custom" ? [{ value: "custom", label: "Custom" }] : [])], onChange: (v) => v !== "custom" && up({ border: BORDER_PRESETS.find((b) => b.value === v)?.border }) }) }), _jsxs("div", { className: "cms-panel-sub", children: [where, " \u00B7 values"] }), _jsx(FormatEditor, { format: style.format ?? "auto", options: style.format_options, amounts: true, onChange: (format, format_options) => up({ format: format === "auto" ? undefined : format, format_options }) }), _jsx("div", { className: "cms-panel-sub", children: range.r1 === range.r2 ? `Row ${range.r1 + 1}` : `Rows ${range.r1 + 1}–${range.r2 + 1}` }), _jsx(Row, { label: "Minimum height (mm)", hint: "0 = as tall as the text.", children: _jsx(NumberInput, { value: height, min: 0, max: 200, step: 1, onChange: setHeight }) }), _jsxs("div", { className: "cms-panel-sub", children: ["Column ", letter(at.c)] }), _jsx(Row, { label: "This cell spans", hint: "How many columns, starting here. Use it for titles over a group of columns or a long label row.", children: _jsx(NumberInput, { value: span, min: 1, max: columns - at.c, step: 1, onChange: (n) => onRows(rows.map((row, r) => (r === at.r ? fields_setSpan(row, columns, at.c, n) : row))) }) }), _jsx(Row, { label: "Width (mm)", hint: "0 = share the space left. Set mm on any column and the relative widths are ignored.", children: _jsx(NumberInput, { value: col.width_mm ?? 0, min: 0, max: 400, step: 1, onChange: (width_mm) => setCol({ width_mm }) }) }), _jsx(Row, { label: "Repeat this column for each", hint: "Columns from data: one column per item of the list (e.g. per container type). Its cells can use the item's fields, and lookup() reads a row's value for it, e.g. {=lookup(charge.rates, rate.type, type.code, rate.amount)}.", children: _jsx(VariableSelect, { value: col.repeat_list ?? "", onChange: (repeat_list) => setCol({ repeat_list }), filter: (v) => v.type === "list", allowNone: true }) }), _jsx(Row, { label: "Minimum width (mm)", hint: "0 = none. The column never prints narrower, also when columns share the width or are sized to their content.", children: _jsx(NumberInput, { value: col.min_width_mm ?? 0, min: 0, max: 200, step: 1, onChange: (min_width_mm) => setCol({ min_width_mm }) }) }), _jsx(Toggle, { checked: !!col.hide_if_empty, onChange: (hide_if_empty) => setCol({ hide_if_empty }), label: "Hide this column when it is empty on every row" }), _jsx(Row, { label: "Show this column only when", hint: "For example, a print option such as Show tax details is Yes.", children: _jsx(RuleGroupEditor, { value: col.show_when, onChange: (show_when) => setCol({ show_when }), emptyText: "Always shown" }) })] }));
+                    ] }) }), _jsx(Row, { label: "Text size", hint: "Slide or type a size in px, or pick a preset (relative to the base text size).", children: _jsx(TextSizeRange, { size: style.size, sizePx: style.size_px, onChange: (patch) => up(patch) }) }), _jsx(Row, { label: "Text colour \u00B7 fill", children: _jsxs("div", { className: "cms-rule__line", children: [_jsx("input", { type: "color", className: "cms-color", "aria-label": "Text colour", value: style.color ?? "#111111", onChange: (e) => up({ color: e.target.value === "#111111" ? undefined : e.target.value }) }), _jsx("input", { type: "color", className: "cms-color", "aria-label": "Fill", value: style.fill ?? "#ffffff", onChange: (e) => up({ fill: e.target.value === "#ffffff" ? undefined : e.target.value }) }), (style.color || style.fill) && (_jsx("button", { type: "button", className: "cms-linkbtn", onClick: () => up({ color: undefined, fill: undefined }), children: "Clear" }))] }) }), _jsx(Row, { label: "Lines", hint: "Lines are shared with the next cell, so remove them on both cells to hide a line.", children: _jsx(Select, { value: preset, options: [...BORDER_PRESETS.map((b) => ({ value: b.value, label: b.label })), ...(preset === "custom" ? [{ value: "custom", label: "Custom" }] : [])], onChange: (v) => v !== "custom" && up({ border: BORDER_PRESETS.find((b) => b.value === v)?.border }) }) }), _jsxs("div", { className: "cms-panel-sub", children: [where, " \u00B7 values"] }), _jsx(FormatEditor, { format: style.format ?? "auto", options: style.format_options, amounts: true, onChange: (format, format_options) => up({ format: format === "auto" ? undefined : format, format_options }) }), _jsx("div", { className: "cms-panel-sub", children: range.r1 === range.r2 ? `Row ${range.r1 + 1}` : `Rows ${range.r1 + 1}–${range.r2 + 1}` }), _jsx(Row, { label: "Minimum height (px)", hint: "0 = as tall as the text.", children: _jsx(PxRange, { value: height, unit: "mm", min: 0, max: 200, label: "Minimum height", onChange: setHeight }) }), _jsxs("div", { className: "cms-panel-sub", children: ["Column ", letter(at.c)] }), _jsx(Row, { label: "This cell spans", hint: "How many columns, starting here. Use it for titles over a group of columns or a long label row.", children: _jsx(NumberInput, { value: span, min: 1, max: columns - at.c, step: 1, onChange: (n) => onRows(rows.map((row, r) => (r === at.r ? fields_setSpan(row, columns, at.c, n) : row))) }) }), _jsx(Row, { label: "Width (px)", hint: "0 = share the space left. Set a width on any column and the relative widths are ignored.", children: _jsx(PxRange, { value: col.width_mm ?? 0, unit: "mm", min: 0, max: 400, label: "Column width", onChange: (width_mm) => setCol({ width_mm }) }) }), _jsx(Row, { label: "Repeat this column for each", hint: "Columns from data: one column per item of the list (e.g. per container type). Its cells can use the item's fields, and lookup() reads a row's value for it, e.g. {=lookup(charge.rates, rate.type, type.code, rate.amount)}.", children: _jsx(VariableSelect, { value: col.repeat_list ?? "", onChange: (repeat_list) => setCol({ repeat_list }), filter: (v) => v.type === "list", allowNone: true }) }), _jsx(Row, { label: "Minimum width (px)", hint: "0 = none. The column never prints narrower, also when columns share the width or are sized to their content.", children: _jsx(PxRange, { value: col.min_width_mm ?? 0, unit: "mm", min: 0, max: 200, label: "Minimum column width", onChange: (min_width_mm) => setCol({ min_width_mm }) }) }), _jsx(Toggle, { checked: !!col.hide_if_empty, onChange: (hide_if_empty) => setCol({ hide_if_empty }), label: "Hide this column when it is empty on every row" }), _jsx(Row, { label: "Show this column only when", hint: "For example, a print option such as Show tax details is Yes.", children: _jsx(RuleGroupEditor, { value: col.show_when, onChange: (show_when) => setCol({ show_when }), emptyText: "Always shown" }) })] }));
 }
 // The grid shows a cell's bold, italic, alignment and fill, so styled cells are easy to spot.
 const gridCellLook = (st) => st ? { fontWeight: st.bold ? 600 : undefined, fontStyle: st.italic ? "italic" : undefined, textAlign: st.align, background: st.fill } : undefined;
@@ -5569,8 +5603,9 @@ function cellCss(style) {
         css.textAlign = style.align;
     if (style.valign)
         css.verticalAlign = style.valign;
-    if (style.size)
-        css.fontSize = `${SIZE_EM[style.size]}em`;
+    const fontSize = fontSizeCss(style.size, style.size_px);
+    if (fontSize)
+        css.fontSize = fontSize;
     if (style.color)
         css.color = style.color;
     if (style.fill)

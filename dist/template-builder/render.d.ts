@@ -61,6 +61,7 @@ export type Size = "S" | "M" | "L" | "XL";
 export type Align = "left" | "center" | "right";
 export type BlockStyle = {
     size?: Size;
+    size_px?: number;
     bold?: boolean;
     align?: Align;
     color?: string;
@@ -71,6 +72,7 @@ export type BlockStyle = {
     keep_together?: boolean;
 };
 export declare const SIZE_EM: Record<Size, number>;
+export declare function fontSizeCss(size?: Size, sizePx?: number): string | undefined;
 export declare function styleCss(style?: BlockStyle): CSSProperties;
 export declare function canSee(state: RenderState, key: string): boolean;
 export declare function Chip({ k }: {
