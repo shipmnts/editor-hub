@@ -72,7 +72,7 @@ export function optionVariables(options: CmsPrintOption[]): CmsVariable[] {
     return {
       key,
       label: o.label,
-      type: o.type === "yes_no" || o.type === "landscape" ? ("boolean" as const) : ("text" as const),
+      type: o.type === "yes_no" || o.type === "landscape" ? ("boolean" as const) : o.multiline ? ("multiline" as const) : ("text" as const),
       origin: "print_form" as const,
       example: o.default,
     };

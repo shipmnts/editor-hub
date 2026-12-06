@@ -1233,9 +1233,25 @@ export function PrintOptionsEditor({
                 </Row>
               )}
               {o.type === "text" && (
-                <Row label="Default">
-                  <TextInput value={String(o.default ?? "")} onChange={(v) => set(o.id, { default: v })} />
-                </Row>
+                <>
+                  <Row label="Several lines" hint="Ops type a block such as an address; it prints with its line breaks.">
+                    <Seg
+                      value={!!o.multiline}
+                      onChange={(v) => set(o.id, { multiline: v || undefined })}
+                      options={[
+                        { value: true, label: "Yes" },
+                        { value: false, label: "No" },
+                      ]}
+                    />
+                  </Row>
+                  <Row label="Default">
+                    {o.multiline ? (
+                      <textarea className="cms-input" rows={3} value={String(o.default ?? "")} onChange={(e) => set(o.id, { default: e.target.value })} />
+                    ) : (
+                      <TextInput value={String(o.default ?? "")} onChange={(v) => set(o.id, { default: v })} />
+                    )}
+                  </Row>
+                </>
               )}
               {o.type === "select" && (
                 <>

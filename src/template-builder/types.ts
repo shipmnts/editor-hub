@@ -92,6 +92,8 @@ export type CmsPrintOption = {
   // table_input: the columns ops fill in at print time.
   columns?: string[];
   required?: boolean;
+  // text: ops type several lines (an address block); the value prints with its line breaks.
+  multiline?: boolean;
   // Options with the same group are shown together when ops print (legacy print templates' group_name).
   group?: string;
   // A short explanation shown next to the option when ops print (legacy print templates' info).

@@ -235,3 +235,17 @@ test("a column's own fill, box, padding and alignment print; the other columns k
   assert.match(tds[1], /background:#f2f3f5/);
   assert.doesNotMatch(tds[0] + tds[2], /background|border:/);
 });
+
+test("a several-lines text option prints with its line breaks", opts, () => {
+  const ml = {
+    engine: "puck",
+    engine_version: "0.23.0",
+    content: {
+      root: { props: { paper: "A4", print_options: [{ id: "to", label: "To", type: "text", multiline: true, default: "The Manager\nICD Khodiyar" }] } },
+      content: [{ type: "Text", props: { id: "t", text: "To,\n{option.to}", hide_empty_lines: true, style: {}, rules: { print_on: "once" } } }],
+    },
+  };
+  const html: string = server.renderHtml(ml, {}, { css: "", fragment: true });
+  assert.match(html, /The Manager\nICD Khodiyar/);
+  assert.match(server.renderHtml(ml, {}, { css: "", fragment: true, printOptions: { to: "Customs\nMundra" } }), /Customs\nMundra/);
+});
