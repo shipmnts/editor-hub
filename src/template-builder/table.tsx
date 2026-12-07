@@ -355,6 +355,7 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
         ...items.map((item) => ({ text: row.cells[1] ?? "", colSpan: 1, rowSpan: 1, item, th: r < headerCount, style: row.styles?.[1] })),
       ],
     }));
+    if (mode === "values" && p.hide_empty_lines) all.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(cell.text, values, cell.item))));
     return { header: all.filter((r) => r.kind === "header"), body: all.filter((r) => r.kind !== "header"), hidden: new Set() };
   }
 

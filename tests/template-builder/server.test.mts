@@ -279,3 +279,32 @@ test("a text size set with the px slider prints in px, in blocks and table cells
   assert.match(html, /font-size:1\.3em[^>]*>[\s\S]*?Large/);
   assert.match(html, /font-size:15px[^>]*>[\s\S]*?Cell/);
 });
+
+test("a transposed table set to hide empty lines leaves out a cell's lines whose fields are all empty", opts, () => {
+  const compare = {
+    engine: "puck",
+    engine_version: "0.23.0",
+    content: {
+      root: { props: { paper: "A4", base_pt: 9 } },
+      content: [
+        {
+          type: "Table",
+          props: {
+            id: "cmp",
+            grid: { columns: 2, rows: [{ cells: ["Quote", "{q.no}"] }, { cells: ["Valid till", "{q.valid}\nBasis: {q.basis}"] }] },
+            format: "transposed",
+            header_rows: 1,
+            repeat_list: "quotes",
+            hide_empty_lines: true,
+            style: {},
+            rules: { print_on: "once" },
+          },
+        },
+      ],
+    },
+  };
+  const values = { quotes: [{ "q.no": "Q1", "q.valid": "31-Dec", "q.basis": "Sailing" }, { "q.no": "Q2", "q.valid": "30-Dec" }] };
+  const html: string = server.renderHtml(compare, values, { css: "", fragment: true });
+  assert.match(html, /Basis: <\/span><span>Sailing/);
+  assert.equal((html.match(/Basis:/g) || []).length, 1);
+});
