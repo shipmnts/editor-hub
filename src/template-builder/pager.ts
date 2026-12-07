@@ -187,6 +187,14 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
     // Group headings do not count towards "most rows on the first page".
     const isHeading = rows.map((r) => !!r.group);
     const extra = full - head - heights.reduce((s, x) => s + x, 0);
+    // The height of the kept-together run of rows (not group headings) that row i belongs to, its last row included.
+    const keptRunHeight = (i: number) => {
+      let start = i;
+      while (start > 0 && isGroup[start - 1] && !isHeading[start - 1]) start--;
+      let end = i;
+      while (end < heights.length - 1 && isGroup[end] && !isHeading[end]) end++;
+      return heights.slice(start, end + 1).reduce((s, x) => s + x, 0);
+    };
     const cont = t.repeating ? contText : 0;
     const keepN = Math.max(1, Math.floor(t.keepRows ?? 1));
     let from = startRow;
@@ -200,8 +208,11 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
         room -= heights[to];
         to++;
       }
-      // A group heading never ends a page: it moves to the next page with its first row.
+      // A group heading never ends a page: it moves to the next page with its first row. So does an item with
+      // sub-items merged beside it, unless it is longer than a third of a page: it then splits, and the next page
+      // prints its merged cells again (as a browser splits a long merged cell).
       while (to < heights.length && to - 1 >= from && isGroup[to - 1]) {
+        if (!isHeading[to - 1] && keptRunHeight(to - 1) > capacity(pages.length - 1, designPage) / 3) break;
         to--;
         room += heights[to];
       }

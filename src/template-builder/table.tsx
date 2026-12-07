@@ -8,6 +8,7 @@ import { applyMinWidths, expandColumns, spanCells, toPercents, wideChunks, type 
 import { CellMenu, ColumnResizer, edgesOf, GridLabels, type MenuState } from "./canvasTools";
 import { FieldPopover, useFields } from "./fields";
 import { typedBrace, type FieldSearchExit } from "./fieldSearch";
+import { sliceRows } from "./tableSlice";
 
 export type BorderSide = "none" | "thin" | "thick";
 export type CellStyle = {
@@ -117,6 +118,9 @@ type Row = {
   itemStart?: boolean;
   // What this row adds to the carried total (the item's, or the sub-item's, carry field).
   carry?: number;
+  // The item's cells merged down beside its sub-items (removed from this row): a page starting here prints them again.
+  merged?: { at: number; cell: Cell }[];
+  mergedLeft?: number;
 };
 
 const BORDER: Record<BorderSide, string> = { none: "none", thin: "0.6pt solid #333", thick: "1.5pt solid #111" };
@@ -381,14 +385,19 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
     if (beside) {
       const parent = templateRow(p, from, `i${i}-p`, "body", item);
       if (!subs.length) return [{ ...parent, zebra: i % 2 === 1 }];
-      const subRows = subs.map((sub, j) => ({ ...templateRow(p, p.sub_row, `i${i}-s${j}`, "body", { ...item, ...sub }), zebra: i % 2 === 1, carry: subCarry(sub) }));
+      const subRows: Row[] = subs.map((sub, j) => ({ ...templateRow(p, p.sub_row, `i${i}-s${j}`, "body", { ...item, ...sub }), zebra: i % 2 === 1, carry: subCarry(sub) }));
       parent.cells.forEach((cell) => {
         if (cell.col === undefined || !(cell.text || "").trim()) return;
         subRows.forEach((sr, j) => {
           const at = sr.cells.findIndex((c) => c.col === cell.col);
           if (at < 0) return;
-          if (j === 0) sr.cells[at] = { ...cell, rowSpan: subs.length, style: cell.style ?? sr.cells[at].style };
-          else sr.cells.splice(at, 1);
+          const merged = { ...cell, rowSpan: subs.length, style: cell.style ?? sr.cells[at].style };
+          if (j === 0) sr.cells[at] = merged;
+          else {
+            sr.cells.splice(at, 1);
+            sr.merged = [...(sr.merged ?? []), { at, cell: merged }];
+            sr.mergedLeft = subs.length - j;
+          }
         });
       });
       subRows.slice(0, -1).forEach((sr) => (sr.keepNext = true));
@@ -676,7 +685,7 @@ export function TableBlock(props: TableProps & { id: string; editing: boolean; u
     const others = new Set(Array.from({ length: p.grid.columns }, (_, c) => c).filter((c) => !keep.has(c)));
     ({ header, body, hidden } = tableRows(p, state, others));
   }
-  const shownBody = slice ? body.slice(slice.from, slice.to) : body;
+  const shownBody = slice ? sliceRows(body, slice.from, slice.to) : body;
   const shownHeader = slice && slice.continued && !p.repeat_header ? [] : header;
   const visible = Array.from({ length: p.grid.columns }, (_, c) => c).filter((c) => !hidden.has(c));
   const shrink = p.format === "transposed" ? null : shrinkPlan(p, visible, state.printable_mm, state.base_pt);

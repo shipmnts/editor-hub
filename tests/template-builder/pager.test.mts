@@ -53,6 +53,15 @@ test("a long table splits between rows and repeats its header; the slices cover 
   assert.ok(slices.slice(1).every((s) => s.continued));
 });
 
+test("an item with sub-items merged beside it moves on whole, unless it is longer than a third of a page", () => {
+  // Page 1 has room for rows 0–37. A 4-row merged item at rows 35–38 moves to page 2 whole.
+  const short = { head: 30, rows: rows(60, 20, (i) => (i >= 35 && i < 38 ? { keep: true } : {})) };
+  assert.deepEqual(shape(planPages(input([block("a"), table("t")]), measures({ a: 200 }, { t: short })))[0], ["0", "1:0-35"]);
+  // A 20-row merged item (400 px of a 1000 px page) at rows 30–49 splits at the page end instead.
+  const long = { head: 30, rows: rows(60, 20, (i) => (i >= 30 && i < 49 ? { keep: true } : {})) };
+  assert.deepEqual(shape(planPages(input([block("a"), table("t")]), measures({ a: 200 }, { t: long })))[0], ["0", "1:0-38"]);
+});
+
 test("a group heading never ends a page", () => {
   // Rows 0–37 fit on page 1; row 37 is a group heading, so it moves to page 2 with its first row.
   const t = { head: 30, rows: rows(60, 20, (i) => (i === 37 ? { group: true, item: false } : {})) };
