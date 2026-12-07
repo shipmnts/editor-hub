@@ -5570,9 +5570,25 @@ function PrintOptionsEditor({ options, onChange, usage, }) {
                 }, children: "+ Add print option" }))] }));
 }
 
+;// ./src/template-builder/tableSlice.ts
+function sliceRows(body, from, to) {
+    const rows = body.slice(from, to).map((row, i, all) => ({
+        ...row,
+        cells: row.cells.map((c) => (c.rowSpan > 1 ? { ...c, rowSpan: Math.min(c.rowSpan, all.length - i) } : c)),
+    }));
+    const first = rows[0];
+    if (first?.merged?.length) {
+        const cells = [...first.cells];
+        [...first.merged].reverse().forEach(({ at, cell }) => cells.splice(at, 0, { ...cell, rowSpan: Math.min(first.mergedLeft ?? 1, rows.length) }));
+        rows[0] = { ...first, cells };
+    }
+    return rows;
+}
+
 ;// ./src/template-builder/table.tsx
 /* unused harmony import specifier */ var table_evaluateGroup;
 /* unused harmony import specifier */ var table_wideChunks;
+
 
 
 
@@ -5868,10 +5884,14 @@ function tableRows(p, state, extraHidden) {
                     const at = sr.cells.findIndex((c) => c.col === cell.col);
                     if (at < 0)
                         return;
+                    const merged = { ...cell, rowSpan: subs.length, style: cell.style ?? sr.cells[at].style };
                     if (j === 0)
-                        sr.cells[at] = { ...cell, rowSpan: subs.length, style: cell.style ?? sr.cells[at].style };
-                    else
+                        sr.cells[at] = merged;
+                    else {
                         sr.cells.splice(at, 1);
+                        sr.merged = [...(sr.merged ?? []), { at, cell: merged }];
+                        sr.mergedLeft = subs.length - j;
+                    }
                 });
             });
             subRows.slice(0, -1).forEach((sr) => (sr.keepNext = true));
@@ -6147,7 +6167,7 @@ function TableBlock(props) {
         const others = new Set(Array.from({ length: p.grid.columns }, (_, c) => c).filter((c) => !keep.has(c)));
         ({ header, body, hidden } = tableRows(p, state, others));
     }
-    const shownBody = slice ? body.slice(slice.from, slice.to) : body;
+    const shownBody = slice ? sliceRows(body, slice.from, slice.to) : body;
     const shownHeader = slice && slice.continued && !p.repeat_header ? [] : header;
     const visible = Array.from({ length: p.grid.columns }, (_, c) => c).filter((c) => !hidden.has(c));
     const shrink = p.format === "transposed" ? null : shrinkPlan(p, visible, state.printable_mm, state.base_pt);
@@ -7127,6 +7147,16 @@ function planPages(input, m) {
         // Group headings do not count towards "most rows on the first page".
         const isHeading = rows.map((r) => !!r.group);
         const extra = full - head - heights.reduce((s, x) => s + x, 0);
+        // The height of the kept-together run of rows (not group headings) that row i belongs to, its last row included.
+        const keptRunHeight = (i) => {
+            let start = i;
+            while (start > 0 && isGroup[start - 1] && !isHeading[start - 1])
+                start--;
+            let end = i;
+            while (end < heights.length - 1 && isGroup[end] && !isHeading[end])
+                end++;
+            return heights.slice(start, end + 1).reduce((s, x) => s + x, 0);
+        };
         const cont = t.repeating ? contText : 0;
         const keepN = Math.max(1, Math.floor(t.keepRows ?? 1));
         let from = startRow;
@@ -7141,8 +7171,12 @@ function planPages(input, m) {
                 room -= heights[to];
                 to++;
             }
-            // A group heading never ends a page: it moves to the next page with its first row.
+            // A group heading never ends a page: it moves to the next page with its first row. So does an item with
+            // sub-items merged beside it, unless it is longer than a third of a page: it then splits, and the next page
+            // prints its merged cells again (as a browser splits a long merged cell).
             while (to < heights.length && to - 1 >= from && isGroup[to - 1]) {
+                if (!isHeading[to - 1] && keptRunHeight(to - 1) > capacity(pages.length - 1, designPage) / 3)
+                    break;
                 to--;
                 room += heights[to];
             }

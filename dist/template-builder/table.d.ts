@@ -114,6 +114,11 @@ type Row = {
     keepNext?: boolean;
     itemStart?: boolean;
     carry?: number;
+    merged?: {
+        at: number;
+        cell: Cell;
+    }[];
+    mergedLeft?: number;
 };
 export declare function cellCss(style?: CellStyle | null): CSSProperties;
 export declare const isRepeating: (p: TableProps) => boolean;
