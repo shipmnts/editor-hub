@@ -11,6 +11,7 @@ import { DEFAULT_LIST_MORE, type FormatOptions, type ListJoin } from "./formats"
 import { checkImageFile, type CmsAsset } from "./assets";
 import { lineFormat, setAlign, setList, toggleMark, type Edit, type Mark, type RichAlign } from "./rich";
 import { SIZE_EM, type Size } from "./render";
+import { fromPx, PX_PER, toPx, type StoredUnit } from "./units";
 
 export type FieldsState = {
   groups: CmsVariableGroup[];
@@ -141,11 +142,8 @@ export function ListInput({ value, onChange }: { value: string[]; onChange: (v: 
 }
 
 
-// Measures are stored in mm / pt (what the printed page and Word use) and shown in CSS px (96 per inch) with a slider.
-export const PX_PER = { mm: 96 / 25.4, pt: 96 / 72 } as const;
-export type StoredUnit = keyof typeof PX_PER;
-export const toPx = (value: number, unit: StoredUnit) => Math.round(value * PX_PER[unit]);
-export const fromPx = (px: number, unit: StoredUnit) => Math.round((px / PX_PER[unit]) * 100) / 100;
+// Measures are stored in mm / pt and shown in px with a slider (see units.ts).
+export { toPx };
 
 function PxSlider({ px, lo, hi, label, onPx }: { px: number; lo: number; hi: number; label: string; onPx: (px: number) => void }) {
   const { readOnly } = useFields();
@@ -180,7 +178,7 @@ export function PxRange({ value, unit, min, max, label = "Size", onChange }: { v
   const lo = Math.ceil(min * PX_PER[unit]);
   const hi = Math.floor(max * PX_PER[unit]);
   const px = Number.isFinite(value) ? toPx(value, unit) : lo;
-  return <PxSlider px={px} lo={lo} hi={hi} label={label} onPx={(n) => onChange(Math.min(max, Math.max(min, n === lo ? min : fromPx(n, unit))))} />;
+  return <PxSlider px={px} lo={lo} hi={hi} label={label} onPx={(n) => (n === px ? undefined : onChange(Math.min(max, Math.max(min, fromPx(n, unit)))))} />;
 }
 
 export const TEXT_PX = { min: 6, max: 72 } as const;
