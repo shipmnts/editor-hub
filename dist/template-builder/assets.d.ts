@@ -1,3 +1,4 @@
+export declare const safeSrc: (s: unknown) => string;
 export type CmsAsset = {
     id: string;
     url: string;

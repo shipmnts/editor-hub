@@ -3149,16 +3149,22 @@ function parseFormula(src) {
         throw new Error("Unexpected text after the formula");
     return node;
 }
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+// A list value from a record: anything that is not an array is an empty list, and items that are not objects are left out.
+const listValue = (v) => (Array.isArray(v) ? v.filter((x) => !!x && typeof x === "object" && !Array.isArray(x)) : []);
 const toNum = (v) => {
     const n = typeof v === "number" ? v : Number(v);
     return Number.isFinite(n) ? n : 0;
 };
+const isNumeric = (v) => typeof v === "number" || (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)));
+// A quoted text always joins; a field value joins only when it is not a number (decimals often arrive as strings).
+const isText = (n, v) => n.k === "str" || (typeof v === "string" && !isNumeric(v));
 function listItems(path, scope) {
     const listKey = scope.listOf(path);
     if (listKey)
-        return { items: scope.values[listKey] || [], field: path };
+        return { items: listValue(scope.values[listKey]), field: path };
     const items = scope.values[path];
-    return { items: Array.isArray(items) ? items : [], field: "" };
+    return { items: listValue(items), field: "" };
 }
 function evalNode(node, scope) {
     switch (node.k) {
@@ -3167,7 +3173,7 @@ function evalNode(node, scope) {
         case "str":
             return node.v;
         case "ref":
-            return scope.item && node.path in scope.item ? scope.item[node.path] : scope.values[node.path];
+            return scope.item && hasOwn(scope.item, node.path) ? scope.item[node.path] : hasOwn(scope.values, node.path) ? scope.values[node.path] : undefined;
         case "neg":
             return -toNum(evalNode(node.a, scope));
         case "bin": {
@@ -3175,7 +3181,7 @@ function evalNode(node, scope) {
             const b = evalNode(node.b, scope);
             switch (node.op) {
                 case "+":
-                    return typeof a === "string" || typeof b === "string" ? `${a ?? ""}${b ?? ""}` : toNum(a) + toNum(b);
+                    return isText(node.a, a) || isText(node.b, b) ? `${a ?? ""}${b ?? ""}` : toNum(a) + toNum(b);
                 case "-":
                     return toNum(a) - toNum(b);
                 case "*":
@@ -3241,7 +3247,7 @@ function evalNode(node, scope) {
                 if (!list || list.k !== "ref" || !name(match) || !value || !name(field))
                     throw new Error("lookup() needs a list, a field to match, a value and the field to print");
                 const fromItem = scope.item?.[list.path];
-                const items = (Array.isArray(fromItem) ? fromItem : Array.isArray(scope.values[list.path]) ? scope.values[list.path] : []);
+                const items = listValue(Array.isArray(fromItem) ? fromItem : scope.values[list.path]);
                 const want = String(evalNode(value, scope) ?? "").toLowerCase();
                 const hit = items.find((it) => String(it?.[name(match)] ?? "").toLowerCase() === want);
                 return hit ? hit[name(field)] ?? null : null;
@@ -3384,34 +3390,47 @@ const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "Ju
 const SUFFIX = { 1: "st", 2: "nd", 3: "rd" };
 const ordinal = (d) => (d % 100 >= 11 && d % 100 <= 13 ? `${d}th` : `${d}${SUFFIX[d % 10] ?? "th"}`);
 const DATE_STYLES = ["date", "date_ordinal", "date_numeric", "datetime", "date_slash", "date_long", "date_us", "date_iso", "time"];
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/;
+// Values arrive already in the tenant's time zone, so an ISO date or date-time prints the calendar date and clock time it
+// holds, whatever the zone of the machine that prints it. Other shapes go through Date.
+function dateParts(raw) {
+    const m = ISO_DATE.exec(String(raw).trim());
+    if (m) {
+        const [y, mo, d, h, mi] = [+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0)];
+        if (mo < 12 && d >= 1 && d <= 31 && h < 24 && mi < 60)
+            return { y, mo, d, h, mi };
+    }
+    const date = new Date(String(raw));
+    return Number.isNaN(date.getTime()) ? null : { y: date.getFullYear(), mo: date.getMonth(), d: date.getDate(), h: date.getHours(), mi: date.getMinutes() };
+}
 function formatDate(raw, style) {
-    const d = new Date(String(raw));
-    if (Number.isNaN(d.getTime()))
+    const p = dateParts(raw);
+    if (!p)
         return String(raw);
     const pad = (n) => String(n).padStart(2, "0");
-    const dd = pad(d.getDate());
-    const mm = pad(d.getMonth() + 1);
-    const yyyy = d.getFullYear();
-    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const dd = pad(p.d);
+    const mm = pad(p.mo + 1);
+    const yyyy = p.y;
+    const time = `${pad(p.h)}:${pad(p.mi)}`;
     switch (style) {
         case "date_ordinal":
-            return `${ordinal(d.getDate())} ${MONTHS[d.getMonth()]}, ${yyyy}`;
+            return `${ordinal(p.d)} ${MONTHS[p.mo]}, ${yyyy}`;
         case "date_numeric":
             return `${dd}-${mm}-${yyyy}`;
         case "date_slash":
             return `${dd}/${mm}/${yyyy}`;
         case "date_long":
-            return `${dd} ${MONTHS_LONG[d.getMonth()]} ${yyyy}`;
+            return `${dd} ${MONTHS_LONG[p.mo]} ${yyyy}`;
         case "date_us":
-            return `${MONTHS[d.getMonth()]} ${dd}, ${yyyy}`;
+            return `${MONTHS[p.mo]} ${dd}, ${yyyy}`;
         case "date_iso":
             return `${yyyy}-${mm}-${dd}`;
         case "time":
             return time;
         case "datetime":
-            return `${dd}-${MONTHS[d.getMonth()]}-${yyyy} ${time}`;
+            return `${dd}-${MONTHS[p.mo]}-${yyyy} ${time}`;
         default:
-            return `${dd}-${MONTHS[d.getMonth()]}-${yyyy}`;
+            return `${dd}-${MONTHS[p.mo]}-${yyyy}`;
     }
 }
 function formatNumber(raw, minDecimals, maxDecimals, locale, grouping = true) {
@@ -3590,9 +3609,9 @@ function exampleValues(index) {
 const variableLabel = (index, key) => index[key] ? `${index[key].groupLabel} › ${index[key].label}` : key;
 const isEmpty = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 function lookup(values, key, item) {
-    if (item && key in item)
+    if (item && hasOwn(item, key))
         return item[key];
-    if (key in values)
+    if (hasOwn(values, key))
         return values[key];
     if (key.endsWith(".count")) {
         const list = values[key.slice(0, -6)];
@@ -3642,6 +3661,8 @@ function formatOne(raw, variable, format, values, item, opts) {
     const asText = (x) => (x && typeof x === "object" ? Object.values(x).filter((v) => !isEmpty(v)).join(" ") : String(x));
     if (Array.isArray(raw))
         return applyCase(joinList(raw.map(asText), opts), opts.case);
+    if (typeof raw === "object")
+        return "";
     if (opts.as_text)
         return applyCase(String(raw), opts.case);
     const type = variable?.type;
@@ -3672,7 +3693,7 @@ function formatOne(raw, variable, format, values, item, opts) {
     const numeric = typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "" && !Number.isNaN(Number(raw)));
     if (numeric && Number(raw) === 0 && opts.zero && opts.zero !== "show")
         return zeroText(opts) ?? "";
-    const dec = opts.decimals;
+    const dec = Number.isInteger(opts.decimals) ? Math.min(20, Math.max(0, opts.decimals)) : undefined;
     const out = (() => {
         switch (effective) {
             case "number":
@@ -3720,7 +3741,7 @@ function formatOne(raw, variable, format, values, item, opts) {
                 if (DATE_STYLES.includes(effective))
                     return formatDate(raw, effective);
                 if (type === "boolean")
-                    return raw ? "Yes" : "No";
+                    return raw === true || ["true", "yes", "1"].includes(String(raw).toLowerCase()) ? "Yes" : "No";
                 return String(raw);
         }
     })();
@@ -4001,7 +4022,7 @@ function TokenText({ text, item, format, options, mask = "mask", values: scope, 
                 return (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: part.key }, i);
             if (!canSee(state, part.key))
                 return (0,jsx_runtime_namespaceObject.jsx)("span", { children: mask === "blank" ? "" : "Ø" }, i);
-            const raw = item && part.key in item ? item[part.key] : values[part.key];
+            const raw = lookup(values, part.key, item);
             if (isEmpty(raw) && state.required?.includes(part.key))
                 return ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-missing", title: "Required: fill it on the record before printing", children: index[part.key]?.label ?? part.key }, i));
             return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(raw, index[part.key], format, values, item, options) }, i);
@@ -4018,7 +4039,7 @@ function linesWithValues(text, values, item) {
             return true;
         return fields.some((p) => {
             const key = p.key;
-            const v = item && key in item ? item[key] : values[key];
+            const v = lookup(values, key, item);
             return v !== undefined && v !== null && v !== "";
         });
     })
@@ -4246,6 +4267,10 @@ function GridLabels({ box, table, cells = "[data-cell]", rows = true }) {
     return ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-gridlabels", "aria-hidden": "true", children: labels.map((l) => ((0,jsx_runtime_namespaceObject.jsx)("span", { style: { left: l.x, top: l.y }, children: l.text }, `${l.text}-${Math.round(l.x)}-${Math.round(l.y)}`))) }));
 }
 
+;// ./src/template-builder/selectors.ts
+// A value to put inside a quoted attribute selector, e.g. `[data-m="${cssString(id)}"]`: block ids come from saved designs.
+const cssString = (s) => typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(s) : s.replace(/[\\"]/g, "\\$&").replace(/[\u0000-\u001f\u007f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `);
+
 ;// ./src/template-builder/canvasPages.ts
 // Page view for the editing canvas: the canvas is one long editable column (Puck has a single drop zone), so instead of
 // splitting it, this lays it out as A4 (or A3, Letter, Legal) sheets. It measures the canvas's own blocks, decides where
@@ -4258,12 +4283,12 @@ function GridLabels({ box, table, cells = "[data-cell]", rows = true }) {
 //
 // Everything runs in the browser after the canvas has rendered; importing this module touches no DOM.
 
+
 const SHEET_GAP_MM = 8;
 const PX_PER_MM = 96 / 25.4;
 const STYLE_ID = "cms-canvas-pages";
 // Puck marks its canvas entry element while a block or palette item is being dragged.
 const DRAGGING = "[data-puck-dragging]";
-const cssId = (id) => id.replace(/["\\]/g, "\\$&");
 function styleFor(doc) {
     let el = doc.getElementById(STYLE_ID);
     if (!el) {
@@ -4341,7 +4366,7 @@ function layoutCanvasPages(input) {
             return;
         }
         const h = heights[i];
-        const sel = `[data-puck-component="${cssId(id)}"]`;
+        const sel = `[data-puck-component="${cssString(id)}"]`;
         if (type === "PageBreak") {
             // The break opens the next sheet and stays at its top, so the page it starts (Add page) is there to drop
             // blocks onto even while it is empty; everything after it follows on that sheet.
@@ -4417,7 +4442,7 @@ function layoutCanvasPages(input) {
         const prevIsBreak = !!prev && types[prev.dataset.puckComponent || ""] === "PageBreak";
         const tail = prev && !prevIsBreak ? Math.max(0, Math.min(space, Math.round(sheetEnd - (prev.getBoundingClientRect().bottom - pageTop)))) : 0;
         if (prev && tail)
-            dragCss += `${DRAGGING} [data-puck-component="${cssId(prev.dataset.puckComponent || "")}"]{padding-bottom:${tail}px !important}\n`;
+            dragCss += `${DRAGGING} [data-puck-component="${cssString(prev.dataset.puckComponent || "")}"]{padding-bottom:${tail}px !important}\n`;
         dragCss += `${DRAGGING} ${b.selector}{margin-top:0 !important;padding-top:${space - tail}px !important}\n`;
     }
     css += dragCss;
@@ -4437,17 +4462,47 @@ function layoutCanvasPages(input) {
     }));
     return { sheets, bands, sheetPages: Array.from({ length: sheets }, (_, n) => sheetDesign[n] ?? design) };
 }
-function clearCanvasPages(doc) {
-    const el = doc.getElementById(STYLE_ID);
-    if (el)
-        el.textContent = "";
-}
 
 ;// ./src/template-builder/paper.ts
 const PAPER_MM = { A4: [210, 297], A3: [297, 420], Letter: [216, 279], Legal: [216, 356] };
 function pageSize(root) {
-    const [w, h] = PAPER_MM[root.paper ?? "A4"] ?? PAPER_MM.A4;
+    const known = typeof root.paper === "string" && Object.prototype.hasOwnProperty.call(PAPER_MM, root.paper);
+    const [w, h] = known ? PAPER_MM[root.paper] : PAPER_MM.A4;
     return root.orientation === "landscape" ? { width: h, height: w } : { width: w, height: h };
+}
+
+;// ./src/template-builder/assets.ts
+// Images a tenant uploads for its templates (logos, stamps). The design stores only the asset id; the host stores the file.
+// An image address typed in a design or read from a record: only http(s) and data images load, anything else prints nothing.
+const SAFE_SRC = /^(https?:\/\/|data:image\/)/i;
+const safeSrc = (s) => (typeof s === "string" && SAFE_SRC.test(s.trim()) ? s.trim() : "");
+const IMAGE_TYPES = (/* unused pure expression or super */ null && (["image/png", "image/jpeg", "image/svg+xml"]));
+const MAX_IMAGE_BYTES = (/* unused pure expression or super */ null && (2 * 1024 * 1024));
+// An error to show, or null when the file can be uploaded.
+function checkImageFile(file, maxBytes = MAX_IMAGE_BYTES) {
+    if (!IMAGE_TYPES.includes(file.type))
+        return "Use a PNG, JPG or SVG image.";
+    if (file.size > maxBytes)
+        return `The image is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit is ${(maxBytes / 1024 / 1024).toFixed(0)} MB.`;
+    return null;
+}
+// Every uploaded image a design uses, at any depth (bands, columns), each once.
+function assetsUsed(design) {
+    const ids = new Set();
+    const walk = (n) => {
+        if (Array.isArray(n))
+            n.forEach(walk);
+        else if (n && typeof n === "object") {
+            Object.entries(n).forEach(([k, v]) => {
+                if ((k === "asset_id" || k === "logo_asset_id") && typeof v === "string" && v)
+                    ids.add(v);
+                else
+                    walk(v);
+            });
+        }
+    };
+    walk(design);
+    return [...ids].sort();
 }
 
 ;// ./src/template-builder/rich.ts
@@ -4655,8 +4710,11 @@ const CODE128 = ("212222 222122 222221 121223 121322 131222 122213 122312 132212
     "111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 " +
     "111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 " +
     "114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112").split(" ");
+const Unprintable = ({ why }) => (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-code-missing", title: why });
 function Barcode({ text, height = 40 }) {
-    const chars = [...(text || " ")].map((ch) => Math.min(95, Math.max(0, ch.charCodeAt(0) - 32)));
+    if (/[^\x20-\x7e]/.test(text || ""))
+        return (0,jsx_runtime_namespaceObject.jsx)(Unprintable, { why: "Code 128 can hold only basic letters, digits and symbols" });
+    const chars = [...(text || " ")].map((ch) => ch.charCodeAt(0) - 32);
     const checksum = chars.reduce((sum, v, i) => sum + v * (i + 1), 104) % 103;
     const codes = [104, ...chars, checksum, 106];
     const bars = [];
@@ -4671,8 +4729,13 @@ function Barcode({ text, height = 40 }) {
 }
 function QrCode({ text }) {
     const qr = qrcode_default()(0, "M");
-    qr.addData(text || " ");
-    qr.make();
+    try {
+        qr.addData(text || " ");
+        qr.make();
+    }
+    catch {
+        return (0,jsx_runtime_namespaceObject.jsx)(Unprintable, { why: "The text is too long for a QR code" });
+    }
     const n = qr.getModuleCount();
     const cells = [];
     for (let r = 0; r < n; r++)
@@ -4683,6 +4746,7 @@ function QrCode({ text }) {
 }
 
 ;// ./src/template-builder/blocks.tsx
+
 
 
 
@@ -4704,7 +4768,7 @@ function resolveText(text, state, item) {
             return `[${index[part.key]?.label ?? part.key}]`;
         if (!canSee(state, part.key))
             return "Ø";
-        return formatValue(item && part.key in item ? item[part.key] : values[part.key], index[part.key], "auto", values, item);
+        return formatValue(lookup(values, part.key, item), index[part.key], "auto", values, item);
     })
         .join("");
 }
@@ -4739,12 +4803,12 @@ function FieldBlock(p) {
     else if (mode === "names")
         content = ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: filled.map((v, i) => ((0,jsx_runtime_namespaceObject.jsxs)("span", { children: [i > 0 && JOIN[p.join], v.prefix, (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: v.key }), v.suffix] }, i))) }));
     else {
-        const missing = filled.filter((v) => state.required?.includes(v.key) && isEmpty(values[v.key]));
+        const missing = filled.filter((v) => state.required?.includes(v.key) && isEmpty(lookup(values, v.key)));
         const parts = filled
             .map((v) => {
             if (!canSee(state, v.key))
                 return p.rules?.if_cant_see === "blank" ? "" : "Ø";
-            const text = formatValue(values[v.key], index[v.key], p.format, values, undefined, p.format_options);
+            const text = formatValue(lookup(values, v.key), index[v.key], p.format, values, undefined, p.format_options);
             return text ? `${v.prefix ?? ""}${text}${v.suffix ?? ""}` : "";
         })
             .filter(Boolean);
@@ -4762,7 +4826,7 @@ function FieldBlock(p) {
 }
 function ImageBlock(p) {
     const { mode, values, assets } = useRenderState();
-    const src = p.source === "field" ? (mode === "values" ? String(values[p.image_key] ?? "") : "") : p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : p.url;
+    const src = p.source === "field" ? (mode === "values" ? safeSrc(values[p.image_key]) : "") : p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : safeSrc(p.url);
     const box = {
         width: `${p.width_mm}mm`,
         maxWidth: "100%",
@@ -4778,7 +4842,7 @@ function ImageBlock(p) {
 }
 function SignatureBlock(p) {
     const { mode, values } = useRenderState();
-    const img = p.image_key && mode === "values" ? String(values[p.image_key] ?? "") : "";
+    const img = p.image_key && mode === "values" ? safeSrc(values[p.image_key]) : "";
     return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: { align: "right", ...p.style }, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-signature", children: [p.above && ((0,jsx_runtime_namespaceObject.jsx)("div", { children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.above }) })), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-signature__space", style: { height: `${p.space_mm}mm` }, children: img && (0,jsx_runtime_namespaceObject.jsx)("img", { src: img, alt: "" }) }), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-signature__line" }), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-signature__label", children: p.label }), p.below && ((0,jsx_runtime_namespaceObject.jsx)("div", { children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.below }) }))] }) }));
 }
 function DividerBlock(p) {
@@ -4828,7 +4892,7 @@ function QrBlock(p) {
 }
 function RouteBlock(p) {
     const { mode, values, index } = useRenderState();
-    const items = mode === "values" ? (values[p.stops_list] || []) : [undefined, undefined, undefined];
+    const items = mode === "values" ? listValue(values[p.stops_list]) : [undefined, undefined, undefined];
     const rows = [];
     items.forEach((it, i) => {
         if (i % Math.max(1, p.wrap_after) === 0)
@@ -4839,7 +4903,7 @@ function RouteBlock(p) {
 }
 function StampVisual(p) {
     const { assets } = useRenderState();
-    const img = p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : p.source === "image" ? p.url : "";
+    const img = p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : p.source === "image" ? safeSrc(p.url) : "";
     const style = {
         right: `${p.right_mm}mm`,
         bottom: `${p.bottom_mm}mm`,
@@ -4973,12 +5037,16 @@ const useUi = () => useContext(UiContext);
 /* unused harmony import specifier */ var fields_VALUE_FORMATS;
 /* unused harmony import specifier */ var fields_TYPE_QUANTITY;
 /* unused harmony import specifier */ var fields_DEFAULT_LIST_MORE;
-/* unused harmony import specifier */ var checkImageFile;
+/* unused harmony import specifier */ var fields_checkImageFile;
 /* unused harmony import specifier */ var fields_lineFormat;
 /* unused harmony import specifier */ var fields_toggleMark;
 /* unused harmony import specifier */ var fields_setList;
 /* unused harmony import specifier */ var fields_setAlign;
 /* unused harmony import specifier */ var fields_SIZE_EM;
+/* unused harmony import specifier */ var PX_PER;
+/* unused harmony import specifier */ var toPx;
+/* unused harmony import specifier */ var fromPx;
+
 
 
 
@@ -5062,10 +5130,8 @@ function ListInput({ value, onChange }) {
             onChange(parseList(e.target.value));
         } }));
 }
-// Measures are stored in mm / pt (what the printed page and Word use) and shown in CSS px (96 per inch) with a slider.
-const PX_PER = (/* unused pure expression or super */ null && ({ mm: 96 / 25.4, pt: 96 / 72 }));
-const toPx = (value, unit) => Math.round(value * PX_PER[unit]);
-const fromPx = (px, unit) => Math.round((px / PX_PER[unit]) * 100) / 100;
+// Measures are stored in mm / pt and shown in px with a slider (see units.ts).
+
 function PxSlider({ px, lo, hi, label, onPx }) {
     const { readOnly } = useFields();
     const [draft, setDraft] = useState(null);
@@ -5082,7 +5148,7 @@ function PxRange({ value, unit, min, max, label = "Size", onChange }) {
     const lo = Math.ceil(min * PX_PER[unit]);
     const hi = Math.floor(max * PX_PER[unit]);
     const px = Number.isFinite(value) ? toPx(value, unit) : lo;
-    return _jsx(PxSlider, { px: px, lo: lo, hi: hi, label: label, onPx: (n) => onChange(Math.min(max, Math.max(min, n === lo ? min : fromPx(n, unit)))) });
+    return _jsx(PxSlider, { px: px, lo: lo, hi: hi, label: label, onPx: (n) => (n === px ? undefined : onChange(Math.min(max, Math.max(min, fromPx(n, unit))))) });
 }
 const TEXT_PX = (/* unused pure expression or super */ null && ({ min: 6, max: 72 }));
 const PRESETS = (/* unused pure expression or super */ null && (["S", "M", "L", "XL"]));
@@ -5402,7 +5468,7 @@ function AssetPicker({ value, onChange }) {
     const pick = async (file) => {
         if (!file || !upload)
             return;
-        const problem = checkImageFile(file);
+        const problem = fields_checkImageFile(file);
         if (problem)
             return setError(problem);
         setBusy(true);
@@ -5579,15 +5645,25 @@ function sliceRows(body, from, to) {
     const first = rows[0];
     if (first?.merged?.length) {
         const cells = [...first.cells];
-        [...first.merged].reverse().forEach(({ at, cell }) => cells.splice(at, 0, { ...cell, rowSpan: Math.min(first.mergedLeft ?? 1, rows.length) }));
+        [...first.merged]
+            .sort((a, b) => (a.cell.col ?? 0) - (b.cell.col ?? 0))
+            .forEach(({ cell }) => {
+            const col = cell.col;
+            if (col !== undefined && cells.some((c) => c.col !== undefined && c.col <= col && col < c.col + (c.colSpan ?? 1)))
+                return;
+            const at = cells.findIndex((c) => c.col !== undefined && col !== undefined && c.col > col);
+            cells.splice(at < 0 ? cells.length : at, 0, { ...cell, rowSpan: Math.min(first.mergedLeft ?? 1, rows.length) });
+        });
         rows[0] = { ...first, cells };
     }
     return rows;
 }
 
 ;// ./src/template-builder/table.tsx
+/* unused harmony import specifier */ var table_listValue;
 /* unused harmony import specifier */ var table_evaluateGroup;
 /* unused harmony import specifier */ var table_wideChunks;
+
 
 
 
@@ -5647,15 +5723,14 @@ const annexureDefaults = () => ({
     heading: "Annexure {annexure}",
 });
 const fillAnnex = (text, letter) => (text || "").replace(/\{annexure\}/g, letter);
-const annexLetter = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
-// Whether the table goes to an annexure on this record: more items (after Only where) than allowed in place.
 // Tables the pager may move to an annexure when they don't fit the page.
 const annexWhenOverflowing = (p, state) => p.annexure?.when === "overflows" && state.mode === "values" && isRepeating(p);
+// Whether the table goes to an annexure on this record: more items (after Only where) than allowed in place.
 function annexed(p, state) {
     const a = p.annexure;
     if (!a || a.when !== "more_than" || state.mode !== "values" || !isRepeating(p))
         return false;
-    const items = (state.values[p.repeat_list] || []).filter((item) => table_evaluateGroup(p.only_where, state.values, item));
+    const items = table_listValue(state.values[p.repeat_list]).filter((item) => table_evaluateGroup(p.only_where, state.values, item));
     return items.length > Math.max(0, a.max_items || 0);
 }
 // Too-wide tables: mm columns wider than the page. Returns the text scale and the columns as shares of the page, or
@@ -5670,13 +5745,12 @@ function shrinkPlan(p, visible, printable, basePt) {
     const min = basePt ? Math.min(1, (p.wide.min_text_pt || 6.5) / basePt) : 0.7;
     return { scale: Math.max(printable / total, min), widths: mm.map((w) => `${(w / total) * 100}%`) };
 }
-// The column parts this table prints in (one unless it is too wide and set to split).
 // The table as it prints with this record: columns from data expanded (only with values; the canvas in "field
 // names" mode shows each repeating column once, marked).
 function withDataColumns(p, state) {
     if (state.mode !== "values" || p.format === "transposed" || p._col)
         return p;
-    const exp = expandColumns(p.grid, p.widths, (key) => (Array.isArray(state.values[key]) ? state.values[key] : []));
+    const exp = expandColumns(p.grid, p.widths, (key) => listValue(state.values[key]));
     return exp ? { ...p, grid: exp.grid, widths: exp.widths, _col: exp } : p;
 }
 function tableChunks(raw, state) {
@@ -5718,7 +5792,7 @@ function cellIsEmpty(text, values, item) {
         return false;
     return parts.filter((p) => p.kind === "token").every((p) => {
         const key = p.key;
-        return isEmpty(item && key in item ? item[key] : values[key]);
+        return isEmpty(lookup(values, key, item));
     });
 }
 function templateRow(p, r, rowKey, kind, item) {
@@ -5820,7 +5894,8 @@ function dropColumns(row, hidden) {
         return span ? { ...cell, colSpan: span } : null;
     })
         .filter(Boolean);
-    return { ...row, cells };
+    const merged = row.merged?.filter((m) => m.cell.col === undefined || !hidden.has(m.cell.col));
+    return { ...row, cells, ...(merged ? { merged } : {}) };
 }
 // extraHidden: columns left out of this part of a too-wide table.
 function tableRows(p, state, extraHidden) {
@@ -5836,7 +5911,9 @@ function tableRows(p, state, extraHidden) {
     const totalRow = groupTotalRow(p, headerCount, from, to);
     const subLabel = index[p.sub_list]?.label ?? p.sub_list;
     if (p.format === "transposed" && repeating) {
-        const items = mode === "values" ? (values[p.repeat_list] || []) : [undefined];
+        const items = mode === "values"
+            ? sortItems(listValue(values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, values, item)), p.sort_by, p.sort_dir).map((item, i) => ({ ...item, [ROW_NO]: i + 1 }))
+            : [undefined];
         const all = rows.map((row, r) => ({
             key: `t${r}`,
             kind: r < headerCount ? "header" : "body",
@@ -5873,7 +5950,11 @@ function tableRows(p, state, extraHidden) {
     const subCarry = (sub) => (p.carry_field && carryInSub ? num(sub[p.carry_field]) : undefined);
     const itemRowsRaw = (item, i) => {
         const out = [];
-        const subs = p.format === "subtable" && p.sub_list ? (item[p.sub_list] || []) : [];
+        const subsAll = p.format === "subtable" && p.sub_list ? listValue(item[p.sub_list]) : [];
+        // Empty sub-items go before the merge is built, or the merged cell would span rows that are no longer there.
+        const subs = beside && mode === "values" && p.hide_empty_rows
+            ? subsAll.filter((sub) => templateRow(p, p.sub_row, "", "body", { ...item, ...sub }).cells.some((c) => !cellIsEmpty(c.text, c.scope ?? values, c.item)))
+            : subsAll;
         if (beside) {
             const parent = templateRow(p, from, `i${i}-p`, "body", item);
             if (!subs.length)
@@ -5891,7 +5972,7 @@ function tableRows(p, state, extraHidden) {
                         sr.cells[at] = merged;
                     else {
                         sr.cells.splice(at, 1);
-                        sr.merged = [...(sr.merged ?? []), { at, cell: merged }];
+                        sr.merged = [...(sr.merged ?? []), { cell: merged }];
                         sr.mergedLeft = subs.length - j;
                     }
                 });
@@ -5942,9 +6023,9 @@ function tableRows(p, state, extraHidden) {
             }
             continue;
         }
-        let items = (values[p.repeat_list] || []).filter((item) => evaluateGroup(p.only_where, values, item));
+        let items = listValue(values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, values, item));
         if (p.format === "subtable" && p.sub_list && p.hide_empty_parents)
-            items = items.filter((item) => (item[p.sub_list] || []).length > 0);
+            items = items.filter((item) => listValue(item[p.sub_list]).length > 0);
         items = sortItems(items, p.sort_by, p.sort_dir);
         if (!items.length) {
             if (p.if_none)
@@ -6014,11 +6095,8 @@ function columnWidths(p, hidden, printable) {
     const pct = printable && mins.some(Boolean) ? applyMinWidths(rel, mins, printable) : rel.map((w) => (w / rel.reduce((a, b) => a + b, 0)) * 100);
     return pct.map((w) => `${w}%`);
 }
-// Typing in a cell (or a Text block) on the canvas (double-click). The text is saved once (Enter or clicking away), so
-// it is one undo step. Typing "{" (or the { } button) opens the field search next to the box, as in the panel; picking
-// a field puts {key} at the caret. Inside a repeating row the search also lists the item's fields.
-// initial: the draft to start from when it differs from the saved text (keys typed before the box opened).
-// multiline: Enter starts a new line and Ctrl / Cmd + Enter saves (Text blocks); otherwise Enter saves.
+// Saved once (Enter or clicking away), so a typing session is one undo step. initial: the draft when it differs from the
+// saved text (keys typed before the box opened). multiline: Enter starts a new line and Ctrl / Cmd + Enter saves.
 function CellTyping({ text, initial, multiline, listKey, onDone }) {
     const canvas = (0,external_react_namespaceObject.useContext)(CanvasContext);
     const { index } = useFields();
@@ -6119,13 +6197,11 @@ function CellTyping({ text, initial, multiline, listKey, onDone }) {
 function TableBlock(props) {
     const state = useRenderState();
     const p = withDataColumns(props, state);
-    // On the canvas, clicking a cell focuses it in the panel's cell grid and the table bar.
     const canvas = (0,external_react_namespaceObject.useContext)(CanvasContext);
     const live = p.editing && !!canvas && !state.paginated;
     const focus = (0,external_react_namespaceObject.useSyncExternalStore)(cellFocus.subscribe, cellFocus.get, cellFocus.get);
     const tableRef = (0,external_react_namespaceObject.useRef)(null);
     (0,external_react_namespaceObject.useEffect)(() => (live && tableRef.current ? canvas.attach(tableRef.current) : undefined), [live, canvas]);
-    // Double-click a cell to type in it on the page; Enter or clicking away saves, Escape cancels.
     const [typing, setTyping] = (0,external_react_namespaceObject.useState)(null);
     const cellAt = (target) => {
         const td = target?.closest?.("[data-cell]");
@@ -6410,6 +6486,7 @@ function rowLike(p) {
 
 
 
+
 const COMPONENT_LABELS = {
     Header: "Header",
     Footer: "Footer",
@@ -6475,6 +6552,31 @@ const rootDefaults = () => ({
     accent: "#1f3a5f",
     box_border: "normal",
 });
+const finite = (v, fallback, min, max) => {
+    const n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN;
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+const SAFE_FONT = /^[\w\s,'"-]{1,120}$/;
+const SAFE_COLOR = /^(#[0-9a-f]{3,8}|[a-z]{3,30}|(?:rgb|hsl)a?\([\d\s.,%/]+\))$/i;
+const has = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
+// The saved root is design JSON a user can edit, and its values reach CSS, so every one is checked here once.
+function resolveRoot(props) {
+    const base = { ...rootDefaults(), ...props };
+    const d = rootDefaults();
+    return {
+        ...base,
+        paper: has(PAPER_MM, base.paper) ? base.paper : d.paper,
+        orientation: base.orientation === "landscape" ? "landscape" : "portrait",
+        margin_mm: finite(base.margin_mm, d.margin_mm, 0, 100),
+        base_pt: finite(base.base_pt, d.base_pt, 4, 72),
+        min_left_mm: finite(base.min_left_mm, d.min_left_mm, 0, 300),
+        font: typeof base.font === "string" && SAFE_FONT.test(base.font) ? base.font : base.font === "" ? "" : d.font,
+        accent: typeof base.accent === "string" && SAFE_COLOR.test(base.accent.trim()) ? base.accent.trim() : d.accent,
+        box_border: has(BORDER_PT, base.box_border) ? base.box_border : d.box_border,
+        print_options: Array.isArray(base.print_options) ? base.print_options : [],
+        ...(base.height_mm === undefined ? {} : { height_mm: finite(base.height_mm, 0, 0, 2000) }),
+    };
+}
 const BORDER_PT = { thin: "0.4pt", normal: "0.6pt", thick: "1pt", none: "0" };
 // Page & theme values the blocks read through CSS variables, so the canvas, preview and outputs match.
 function themeVars(root) {
@@ -6703,7 +6805,7 @@ function LetterheadBlock(p) {
     const divider = p.divider && p.divider !== "none" ? { borderBottom: `${DIVIDER_PT[p.divider]} solid var(--cms-print-accent)`, paddingBottom: "2mm" } : {};
     if (partId || p.source === "library")
         return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, children: partId ? (0,jsx_runtime_namespaceObject.jsx)(PartView, { id: partId, kind: "headers" }) : (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: "No letterhead in the library" }) }));
-    const logoSrc = p.logo === "url" ? p.logo_url : p.logo === "upload" ? assets?.[p.logo_asset_id ?? ""] ?? "" : p.logo === "field" && mode === "values" ? String(values[p.logo_key] ?? "") : "";
+    const logoSrc = p.logo === "url" ? safeSrc(p.logo_url) : p.logo === "upload" ? assets?.[p.logo_asset_id ?? ""] ?? "" : p.logo === "field" && mode === "values" ? safeSrc(values[p.logo_key]) : "";
     const logo = p.logo === "none" || (!logoSrc && mode === "values") ? null : logoSrc ? ((0,jsx_runtime_namespaceObject.jsx)("img", { className: "cms-lh__logo", src: logoSrc, alt: "", style: { width: `${p.logo_mm}mm` } })) : ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-image__placeholder cms-lh__logo", style: { width: `${p.logo_mm}mm`, height: `${p.logo_mm * 0.6}mm` }, children: p.logo === "field" && p.logo_key ? (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: p.logo_key }) : "Logo" }));
     const show = p.show || letterheadDefaults().show;
     const line = (k) => {
@@ -7013,7 +7115,7 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
 
 ;// ./src/template-builder/pager.ts
 const WHOLE = { from: 0, to: Number.MAX_SAFE_INTEGER, continued: false, continues: false };
-const pager_annexLetter = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
+const annexLetter = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
 const bandCase = (index, total) => (total === 1 ? "single" : index === 0 ? "first" : index === total - 1 ? "last" : "middle");
 function planPages(input, m) {
     const { usable, minLeft, contText, blocks, pagedBands } = input;
@@ -7068,7 +7170,7 @@ function planPages(input, m) {
         }
         const overflows = !!t && t.annexWhenOverflowing && h(b.id) > left;
         if (t && (t.annexed || overflows)) {
-            const letter = pager_annexLetter(annexes.length);
+            const letter = annexLetter(annexes.length);
             const measured = m.table(b.id);
             const rows = measured?.rows ?? [];
             const head = measured?.head ?? 0;
@@ -7176,12 +7278,15 @@ function planPages(input, m) {
             // A group heading never ends a page: it moves to the next page with its first row. So does an item with
             // sub-items merged beside it, unless it is longer than a third of a page: it then splits, and the next page
             // prints its merged cells again (as a browser splits a long merged cell).
-            while (to < heights.length && to - 1 >= from && isGroup[to - 1]) {
-                if (!isHeading[to - 1] && keptRunHeight(to - 1) > capacity(pages.length - 1, designPage) / 3)
-                    break;
-                to--;
-                room += heights[to];
-            }
+            const unorphan = () => {
+                while (to < heights.length && to - 1 >= from && isGroup[to - 1]) {
+                    if (!isHeading[to - 1] && keptRunHeight(to - 1) > capacity(pages.length - 1, designPage) / 3)
+                        break;
+                    to--;
+                    room += heights[to];
+                }
+            };
+            unorphan();
             // "Keep at least N rows together": too few rows at the bottom of a page move on with the rest, and too few
             // left for the next page pull rows over from this one.
             if (keepN > 1 && to < heights.length && to > from) {
@@ -7195,6 +7300,7 @@ function planPages(input, m) {
                         to--;
                         room += heights[to];
                     }
+                    unorphan();
                 }
             }
             if (to === from) {
@@ -7235,6 +7341,8 @@ function planPages(input, m) {
 /* unused harmony import specifier */ var paginate_planPages;
 /* unused harmony import specifier */ var paginate_usesPageLists;
 /* unused harmony import specifier */ var paginate_pageCount;
+/* unused harmony import specifier */ var paginate_cssString;
+
 
 
 
@@ -7323,10 +7431,10 @@ function Measure({ content, root, onMeasured, onReflow, }) {
 }
 // Reads the measuring box: block heights, the rows of each table, and how many column parts a too-wide table has.
 function domMeasures(el) {
-    const box = (key) => el.querySelector(`[data-m="${key}"]`);
+    const box = (key) => el.querySelector(`[data-m="${paginate_cssString(key)}"]`);
     return {
         height: (key) => box(key)?.getBoundingClientRect().height ?? 0,
-        parts: (id) => el.querySelectorAll(`[data-m^="${id}#"]`).length,
+        parts: (id) => el.querySelectorAll(`[data-m^="${paginate_cssString(id)}#"]`).length,
         table: (key) => {
             const b = box(key);
             if (!b)
@@ -7430,47 +7538,9 @@ function PlanPages({ content, root, plan }) {
                         last.map((c) => ((0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: c }, c.props.id))), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-page__foot", children: (0,jsx_runtime_namespaceObject.jsx)(Bands, { content: content, kind: "Footer", page: i + 1, total: total, designPage: page.designPage }) }), (0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Stamp" || c.type === "MarginText"), page: i + 1, total: total })] }) }, i))) }));
 }
 
-;// ./src/template-builder/assets.ts
-// Images a tenant uploads for its templates (logos, stamps). The design stores only the asset id; the host stores the
-// file (Stage 1: the browser; Stage 2: docgen's cms_assets).
-const IMAGE_TYPES = (/* unused pure expression or super */ null && (["image/png", "image/jpeg", "image/svg+xml"]));
-const MAX_IMAGE_BYTES = (/* unused pure expression or super */ null && (2 * 1024 * 1024));
-// An error to show, or null when the file can be uploaded.
-function assets_checkImageFile(file, maxBytes = MAX_IMAGE_BYTES) {
-    if (!IMAGE_TYPES.includes(file.type))
-        return "Use a PNG, JPG or SVG image.";
-    if (file.size > maxBytes)
-        return `The image is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit is ${(maxBytes / 1024 / 1024).toFixed(0)} MB.`;
-    return null;
-}
-// Every uploaded image a design uses, at any depth (bands, columns), each once.
-function assetsUsed(design) {
-    const ids = new Set();
-    const walk = (n) => {
-        if (Array.isArray(n))
-            n.forEach(walk);
-        else if (n && typeof n === "object") {
-            Object.entries(n).forEach(([k, v]) => {
-                if ((k === "asset_id" || k === "logo_asset_id") && typeof v === "string" && v)
-                    ids.add(v);
-                else
-                    walk(v);
-            });
-        }
-    };
-    walk(design);
-    return [...ids].sort();
-}
-
 ;// ./src/template-builder/server.ts
-// Server entry (Node, no DOM): renders a saved design with a record's values to HTML, for docgen-render to print
-// with Chrome. It uses the same blocks as the builder, so the output matches the builder's preview.
-//
-// Pages: the builder's preview measures pages in the browser. Without a browser this returns one flowing document with
-// @page size and margins; Chrome breaks the pages, the table header row repeats on each page, and Header / Footer
-// print once (top and bottom). For exact pages (repeating bands, carried totals, annexure pages) pass `plan`: the page
-// plan a browser measured for the same design and values (CmsTemplatePreview's onPlan). Each planned page is then
-// printed as one sheet.
+// Server entry (Node, no DOM): renders a design with a record's values to printable HTML with the builder's own blocks.
+// Node has no layout, so the pages flow (Chrome breaks them) unless `plan`, the pages a browser measured, is passed.
 
 
 
@@ -7491,13 +7561,13 @@ function defaultCss() {
         return "";
     }
 }
-// Designs saved with older table formats (merged cells) are converted first.
+// Old saved designs with merged cells are converted first.
 function migrateDesign(design) {
     return { ...design, content: normalizeDesign(design.content) };
 }
 function renderHtml(design, values, options = {}) {
     const { content: data } = migrateDesign(design);
-    const root = { ...rootDefaults(), ...data.root?.props };
+    const root = resolveRoot(data.root?.props);
     const content = (data.content || []);
     const index = buildIndex(options.variables ?? [], [], root.print_options);
     const opts = { ...optionDefaults(root.print_options), ...options.printOptions };

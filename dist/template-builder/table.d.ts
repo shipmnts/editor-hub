@@ -115,7 +115,6 @@ type Row = {
     itemStart?: boolean;
     carry?: number;
     merged?: {
-        at: number;
         cell: Cell;
     }[];
     mergedLeft?: number;
@@ -139,7 +138,6 @@ export type TableWide = {
 };
 export declare const annexureDefaults: () => TableAnnexure;
 export declare const fillAnnex: (text: string, letter: string) => string;
-export declare const annexLetter: (i: number) => string;
 export declare const annexWhenOverflowing: (p: TableProps, state: Pick<RenderState, "mode">) => boolean;
 export declare function annexed(p: TableProps, state: Pick<RenderState, "mode" | "values">): boolean;
 export declare function shrinkPlan(p: TableProps, visible: number[], printable?: number, basePt?: number): {

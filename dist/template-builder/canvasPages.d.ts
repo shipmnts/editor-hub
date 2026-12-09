@@ -19,4 +19,3 @@ export type CanvasPages = {
     sheetPages: number[];
 };
 export declare function layoutCanvasPages(input: CanvasPagesInput): CanvasPages;
-export declare function clearCanvasPages(doc: Document): void;

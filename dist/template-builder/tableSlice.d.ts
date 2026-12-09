@@ -1,10 +1,11 @@
 export type SliceCell = {
     rowSpan: number;
+    col?: number;
+    colSpan?: number;
 };
 export type SliceRow<C extends SliceCell> = {
     cells: C[];
     merged?: {
-        at: number;
         cell: C;
     }[];
     mergedLeft?: number;

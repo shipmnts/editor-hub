@@ -63,6 +63,7 @@ export declare const PINNED_TYPES: string[];
 export declare const BAND_TYPES: string[];
 export declare const letterheadDefaults: () => Omit<LetterheadProps, "rules" | "style">;
 export declare const rootDefaults: () => RootProps;
+export declare function resolveRoot(props: Partial<RootProps> | undefined): RootProps;
 export declare function themeVars(root: Partial<RootProps>): Record<string, string>;
 export declare function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, editing: isEditing }: SpacerProps & {
     id?: string;

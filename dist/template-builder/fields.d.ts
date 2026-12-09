@@ -7,6 +7,7 @@ import { type RuleGroup, type Rules, type ValueFormat, type VariableIndex } from
 import { type FormatOptions } from "./formats";
 import { type CmsAsset } from "./assets";
 import { type Size } from "./render";
+import { toPx, type StoredUnit } from "./units";
 export type FieldsState = {
     groups: CmsVariableGroup[];
     system: CmsVariable[];
@@ -58,13 +59,7 @@ export declare function ListInput({ value, onChange }: {
     value: string[];
     onChange: (v: string[]) => void;
 }): import("react").JSX.Element;
-export declare const PX_PER: {
-    readonly mm: number;
-    readonly pt: number;
-};
-export type StoredUnit = keyof typeof PX_PER;
-export declare const toPx: (value: number, unit: StoredUnit) => number;
-export declare const fromPx: (px: number, unit: StoredUnit) => number;
+export { toPx };
 export declare function PxRange({ value, unit, min, max, label, onChange }: {
     value: number;
     unit: StoredUnit;
@@ -168,4 +163,3 @@ export declare function PrintOptionsEditor({ options, onChange, usage, }: {
     onChange: (o: CmsPrintOption[]) => void;
     usage: (id: string) => number;
 }): import("react").JSX.Element;
-export {};
