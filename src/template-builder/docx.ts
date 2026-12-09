@@ -624,7 +624,15 @@ async function sectionOf(page: HTMLElement, root: PageSetup): Promise<ISectionOp
 }
 
 // The .docx of the paginated pages (the element that holds the `.cms-page--paged` pages).
-export async function renderDocxBlob(pages: HTMLElement, root: PageSetup, title = "Document"): Promise<Blob> {
+// One document at a time: the cell stack (boxes) is shared across the awaits while a document is built.
+let queue: Promise<unknown> = Promise.resolve();
+export function renderDocxBlob(pages: HTMLElement, root: PageSetup, title = "Document"): Promise<Blob> {
+  const run = queue.then(() => buildDocx(pages, root, title));
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+async function buildDocx(pages: HTMLElement, root: PageSetup, title: string): Promise<Blob> {
   const sheets = Array.from(pages.querySelectorAll<HTMLElement>(".cms-page--paged, .cms-page")).filter((p) => !p.closest(".cms-measure"));
   const sections: ISectionOptions[] = [];
   for (const page of sheets) sections.push(await sectionOf(page, root));
