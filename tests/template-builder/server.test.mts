@@ -433,3 +433,13 @@ test("an amount converts with the record's exchange rates and prints unconverted
   assert.equal(server.formatValue(10, amountVar, "auto", { cur: "USD" }, undefined, { convert: { to: "INR" } }), "USD 10.00");
 });
 
+const imageDesign = (props: Record<string, unknown>) => withContent([{ type: "Image", props: { id: "i", source: "field", image_key: "pic", width_mm: 20, style: {}, rules: {}, ...props } }]);
+
+test("image addresses other than http(s) and data images print nothing", opts, () => {
+  for (const bad of ["javascript:alert(1)", "file:///etc/hosts", "//host/x.png", "x.png", "data:text/html;base64,AAAA"])
+    assert.doesNotMatch(server.renderHtml(imageDesign({}), { pic: bad }, { fragment: true }), /<img/, bad);
+  for (const good of ["https://example.org/a.png", "http://example.org/a.png", "data:image/png;base64,AAAA"])
+    assert.match(server.renderHtml(imageDesign({}), { pic: good }, { fragment: true }), /<img/, good);
+  assert.doesNotMatch(server.renderHtml(imageDesign({ source: "url", url: "file:///etc/hosts" }), {}, { fragment: true }), /<img/);
+});
+

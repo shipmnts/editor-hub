@@ -6,6 +6,7 @@ import { columnFocus, textEditing } from "./cellFocus";
 import { toPercents } from "./grid";
 import { layoutCanvasPages, SHEET_GAP_MM, type CanvasPages } from "./canvasPages";
 import { PAPER_MM, pageSize, type Paper } from "./paper";
+import { safeSrc } from "./assets";
 import type { Config } from "@puckeditor/core";
 import {
   BadgesBlock,
@@ -496,7 +497,7 @@ function LetterheadBlock(p: LetterheadProps & { editing: boolean; usedKeys: stri
       </Block>
     );
   const logoSrc =
-    p.logo === "url" ? p.logo_url : p.logo === "upload" ? assets?.[p.logo_asset_id ?? ""] ?? "" : p.logo === "field" && mode === "values" ? String(values[p.logo_key] ?? "") : "";
+    p.logo === "url" ? safeSrc(p.logo_url) : p.logo === "upload" ? assets?.[p.logo_asset_id ?? ""] ?? "" : p.logo === "field" && mode === "values" ? safeSrc(values[p.logo_key]) : "";
   const logo =
     p.logo === "none" || (!logoSrc && mode === "values") ? null : logoSrc ? (
       <img className="cms-lh__logo" src={logoSrc} alt="" style={{ width: `${p.logo_mm}mm` }} />

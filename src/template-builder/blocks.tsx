@@ -3,6 +3,7 @@ import type { FormatOptions } from "./formats";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { Barcode, QrCode } from "./barcode";
 import { evaluateFormula, listValue } from "./formula";
+import { safeSrc } from "./assets";
 import { Block, canSee, Chip, linesWithValues, listOf, TokenText, useRenderState, type Align, type BlockStyle, type RenderState } from "./render";
 import type { CmsValues } from "./types";
 import { converterFor, evaluateCondition, evaluateGroup, formatFormulaResult, formatValue, isEmpty, lookup, splitTokens, type Condition, type RuleGroup, type Rules, type ValueFormat } from "./values";
@@ -179,7 +180,7 @@ export type ImageProps = Common & {
 
 export function ImageBlock(p: ImageProps & Editing) {
   const { mode, values, assets } = useRenderState();
-  const src = p.source === "field" ? (mode === "values" ? String(values[p.image_key] ?? "") : "") : p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : p.url;
+  const src = p.source === "field" ? (mode === "values" ? safeSrc(values[p.image_key]) : "") : p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : safeSrc(p.url);
   const box: CSSProperties = {
     width: `${p.width_mm}mm`,
     maxWidth: "100%",
@@ -211,7 +212,7 @@ export type SignatureProps = Common & { label: string; above: string; below: str
 
 export function SignatureBlock(p: SignatureProps & Editing) {
   const { mode, values } = useRenderState();
-  const img = p.image_key && mode === "values" ? String(values[p.image_key] ?? "") : "";
+  const img = p.image_key && mode === "values" ? safeSrc(values[p.image_key]) : "";
   return (
     <Block rules={p.rules} style={{ align: "right", ...p.style }} editing={p.editing} usedKeys={p.usedKeys}>
       <div className="cms-signature">
@@ -426,7 +427,7 @@ export type StampProps = Common & {
 
 export function StampVisual(p: StampProps) {
   const { assets } = useRenderState();
-  const img = p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : p.source === "image" ? p.url : "";
+  const img = p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : p.source === "image" ? safeSrc(p.url) : "";
   const style: CSSProperties = {
     right: `${p.right_mm}mm`,
     bottom: `${p.bottom_mm}mm`,
