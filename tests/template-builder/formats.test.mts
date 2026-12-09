@@ -82,3 +82,10 @@ test("units: tonnes, pounds and kilograms convert through the base unit", () => 
   assert.equal(unitOf("lb"), "lb");
   assert.equal(unitOf("pallets"), undefined);
 });
+
+test("an ISO date or date-time prints the date and time it holds, in any machine time zone", () => {
+  assert.equal(formatDate("2026-11-02", "date"), "02-Nov-2026");
+  assert.equal(formatDate("2026-11-02T00:10:00+05:30", "date_iso"), "2026-11-02");
+  assert.equal(formatDate("2026-11-02T23:30:00+05:30", "datetime"), "02-Nov-2026 23:30");
+  assert.equal(formatDate("2026-13-45", "date"), "2026-13-45");
+});

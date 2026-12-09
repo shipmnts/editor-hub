@@ -8,33 +8,47 @@ export const ordinal = (d: number) => (d % 100 >= 11 && d % 100 <= 13 ? `${d}th`
 export type DateStyle = "date" | "date_ordinal" | "date_numeric" | "datetime" | "date_slash" | "date_long" | "date_us" | "date_iso" | "time";
 export const DATE_STYLES: DateStyle[] = ["date", "date_ordinal", "date_numeric", "datetime", "date_slash", "date_long", "date_us", "date_iso", "time"];
 
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/;
+
+// Values arrive already in the tenant's time zone, so an ISO date or date-time prints the calendar date and clock time it
+// holds, whatever the zone of the machine that prints it. Other shapes go through Date.
+function dateParts(raw: unknown): { y: number; mo: number; d: number; h: number; mi: number } | null {
+  const m = ISO_DATE.exec(String(raw).trim());
+  if (m) {
+    const [y, mo, d, h, mi] = [+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0)];
+    if (mo < 12 && d >= 1 && d <= 31 && h < 24 && mi < 60) return { y, mo, d, h, mi };
+  }
+  const date = new Date(String(raw));
+  return Number.isNaN(date.getTime()) ? null : { y: date.getFullYear(), mo: date.getMonth(), d: date.getDate(), h: date.getHours(), mi: date.getMinutes() };
+}
+
 export function formatDate(raw: unknown, style: DateStyle): string {
-  const d = new Date(String(raw));
-  if (Number.isNaN(d.getTime())) return String(raw);
+  const p = dateParts(raw);
+  if (!p) return String(raw);
   const pad = (n: number) => String(n).padStart(2, "0");
-  const dd = pad(d.getDate());
-  const mm = pad(d.getMonth() + 1);
-  const yyyy = d.getFullYear();
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const dd = pad(p.d);
+  const mm = pad(p.mo + 1);
+  const yyyy = p.y;
+  const time = `${pad(p.h)}:${pad(p.mi)}`;
   switch (style) {
     case "date_ordinal":
-      return `${ordinal(d.getDate())} ${MONTHS[d.getMonth()]}, ${yyyy}`;
+      return `${ordinal(p.d)} ${MONTHS[p.mo]}, ${yyyy}`;
     case "date_numeric":
       return `${dd}-${mm}-${yyyy}`;
     case "date_slash":
       return `${dd}/${mm}/${yyyy}`;
     case "date_long":
-      return `${dd} ${MONTHS_LONG[d.getMonth()]} ${yyyy}`;
+      return `${dd} ${MONTHS_LONG[p.mo]} ${yyyy}`;
     case "date_us":
-      return `${MONTHS[d.getMonth()]} ${dd}, ${yyyy}`;
+      return `${MONTHS[p.mo]} ${dd}, ${yyyy}`;
     case "date_iso":
       return `${yyyy}-${mm}-${dd}`;
     case "time":
       return time;
     case "datetime":
-      return `${dd}-${MONTHS[d.getMonth()]}-${yyyy} ${time}`;
+      return `${dd}-${MONTHS[p.mo]}-${yyyy} ${time}`;
     default:
-      return `${dd}-${MONTHS[d.getMonth()]}-${yyyy}`;
+      return `${dd}-${MONTHS[p.mo]}-${yyyy}`;
   }
 }
 
