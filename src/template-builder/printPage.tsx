@@ -6,7 +6,11 @@
 //
 // Page contract:
 //   <style id="cms-css">        the builder's style.css (used for measuring and copied into the printable HTML)
-//   <script type="application/json" id="cms-input">  { design, values, variables?, print_options?, assets?, title?, word? }
+//   <script type="application/json" id="cms-input">  { design, values, variables?, print_options?, assets?, pageParts?, user?, title?, word? }
+//   user                        { id, name, permissions: string[] }: who prints. Without it nobody holds any permission, so
+//                               blocks and values that need one are left out or masked
+//   pageParts                   { headers: [...], footers: [...] }: the library headers / footers a Letterhead block can pick
+//   (write the JSON with < as \u003c so a value cannot close the script tag)
 //   window.cmsDone = true       when the page holds the printable HTML, or when it failed: then window.cmsError is the
 //                               message and the page has thrown "CMS print: <message>" as an uncaught error
 //   <html data-cms-pages="N">   the number of pages printed
@@ -15,7 +19,7 @@ import { CmsTemplatePreview } from "./CmsTemplatePreview";
 import { renderHtml } from "./server";
 import type { CmsPagePlan } from "./paginate";
 import type { CmsAsset } from "./assets";
-import type { CmsDesign, CmsValues, CmsVariableGroup } from "./types";
+import type { CmsDesign, CmsPagePart, CmsPreviewUser, CmsValues, CmsVariableGroup } from "./types";
 
 type PrintInput = {
   design: CmsDesign;
@@ -23,11 +27,15 @@ type PrintInput = {
   variables?: CmsVariableGroup[];
   print_options?: Record<string, unknown>;
   assets?: CmsAsset[];
+  pageParts?: { headers: CmsPagePart[]; footers: CmsPagePart[] };
+  user?: CmsPreviewUser;
   title?: string;
   word?: boolean;
 };
 
 type PrintWindow = Window & { cmsDone?: boolean; cmsError?: string; cmsTemplateDocx?: (title: string) => Promise<string> };
+
+const NO_USER: CmsPreviewUser = { id: "", name: "", permissions: [] };
 
 // The preview plans the pages again when images or fonts finish loading; the last plan, once nothing has changed for
 // this long, is the one printed.
@@ -51,6 +59,7 @@ function start(win: PrintWindow) {
   const input = JSON.parse(doc.getElementById("cms-input")?.textContent || "null") as PrintInput | null;
   if (!input?.design?.content) throw new Error("No print input: the page needs <script id=\"cms-input\"> with a design");
   const css = doc.getElementById("cms-css")?.textContent || "";
+  const user = input.user ?? NO_USER;
   const holder = doc.createElement("div");
   doc.body.appendChild(holder);
   const root = createRoot(holder);
@@ -70,6 +79,8 @@ function start(win: PrintWindow) {
         variables: input.variables,
         printOptions: input.print_options,
         assets: input.assets,
+        pageParts: input.pageParts,
+        user,
         css,
         title: input.title,
         plan: plan || undefined,
@@ -98,6 +109,8 @@ function start(win: PrintWindow) {
       variables={input.variables || []}
       printOptions={input.print_options || {}}
       assets={input.assets || []}
+      pageParts={input.pageParts}
+      user={user}
       onPlan={(next) => {
         plan = next;
         clearTimeout(quiet);

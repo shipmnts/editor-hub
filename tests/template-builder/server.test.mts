@@ -323,3 +323,18 @@ test("root props cannot break out of the page CSS", opts, () => {
   assert.match(server.renderHtml(withContent([], { margin_mm: 9999 }), values), /margin:100mm\}/);
 });
 
+const secret = (permission?: string) => ({ type: "Text", props: { id: "p", text: "SECRET", style: {}, rules: permission ? { permission } : {} } });
+
+test("a block that needs a permission is left out for a user without it", opts, () => {
+  const d = withContent([secret("rates.view")]);
+  assert.doesNotMatch(server.renderHtml(d, {}, { fragment: true, user: { id: "u", name: "U", permissions: [] } }), /SECRET/);
+  assert.match(server.renderHtml(d, {}, { fragment: true, user: { id: "u", name: "U", permissions: ["rates.view"] } }), /SECRET/);
+});
+
+test("a Letterhead from the library prints the page parts it is given", opts, () => {
+  const lh = { type: "Letterhead", props: { id: "lh", source: "library", part_id: "lh1", divider: "none", style: {}, rules: {} } };
+  const parts = { headers: [{ id: "lh1", label: "L", height_mm: 20, content: [{ type: "Text", props: { id: "pt", text: "ACME HEADER", style: {}, rules: {} } }] }], footers: [] };
+  assert.doesNotMatch(server.renderHtml(withContent([lh]), {}, { fragment: true }), /ACME HEADER/);
+  assert.match(server.renderHtml(withContent([lh]), {}, { fragment: true, pageParts: parts }), /ACME HEADER/);
+});
+
