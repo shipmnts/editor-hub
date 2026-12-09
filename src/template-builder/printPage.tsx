@@ -43,7 +43,7 @@ const QUIET_MS = 400;
 const LIMIT_MS = 20000;
 
 // Grover (raise_on_js_error) reports an uncaught page error once its wait ends, so the failure is thrown as one and
-// the wait is ended just after it.
+// the wait is ended just after it. The listeners below also see the error thrown here, so a set cmsError stops a repeat.
 function fail(win: PrintWindow, e: unknown) {
   if (win.cmsError) return;
   const message = e instanceof Error ? e.message : String(e);
@@ -124,7 +124,6 @@ const win = window as PrintWindow;
 // React reports a block that throws while rendering as an uncaught error, outside the try below.
 win.addEventListener("error", (e) => !win.cmsDone && fail(win, e.error || e.message));
 win.addEventListener("unhandledrejection", (e) => !win.cmsDone && fail(win, e.reason));
-// (fail ignores the error it throws itself: cmsError is already set.)
 try {
   start(win);
 } catch (e) {

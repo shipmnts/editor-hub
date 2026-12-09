@@ -1,5 +1,4 @@
-// Images a tenant uploads for its templates (logos, stamps). The design stores only the asset id; the host stores the
-// file (Stage 1: the browser; Stage 2: docgen's cms_assets).
+// Images a tenant uploads for its templates (logos, stamps). The design stores only the asset id; the host stores the file.
 
 // An image address typed in a design or read from a record: only http(s) and data images load, anything else prints nothing.
 const SAFE_SRC = /^(https?:\/\/|data:image\/)/i;

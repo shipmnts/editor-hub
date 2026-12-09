@@ -165,11 +165,11 @@ export const annexureDefaults = (): TableAnnexure => ({
 });
 export const fillAnnex = (text: string, letter: string) => (text || "").replace(/\{annexure\}/g, letter);
 
-// Whether the table goes to an annexure on this record: more items (after Only where) than allowed in place.
 // Tables the pager may move to an annexure when they don't fit the page.
 export const annexWhenOverflowing = (p: TableProps, state: Pick<RenderState, "mode">) =>
   p.annexure?.when === "overflows" && state.mode === "values" && isRepeating(p);
 
+// Whether the table goes to an annexure on this record: more items (after Only where) than allowed in place.
 export function annexed(p: TableProps, state: Pick<RenderState, "mode" | "values">): boolean {
   const a = p.annexure;
   if (!a || a.when !== "more_than" || state.mode !== "values" || !isRepeating(p)) return false;
@@ -188,7 +188,6 @@ export function shrinkPlan(p: TableProps, visible: number[], printable?: number,
   return { scale: Math.max(printable / total, min), widths: mm.map((w) => `${(w / total) * 100}%`) };
 }
 
-// The column parts this table prints in (one unless it is too wide and set to split).
 // The table as it prints with this record: columns from data expanded (only with values; the canvas in "field
 // names" mode shows each repeating column once, marked).
 export function withDataColumns<T extends TableProps>(p: T, state: Pick<RenderState, "mode" | "values">): T {
@@ -523,11 +522,8 @@ function columnWidths(p: TableProps, hidden: Set<number>, printable?: number): (
   return pct.map((w) => `${w}%`);
 }
 
-// Typing in a cell (or a Text block) on the canvas (double-click). The text is saved once (Enter or clicking away), so
-// it is one undo step. Typing "{" (or the { } button) opens the field search next to the box, as in the panel; picking
-// a field puts {key} at the caret. Inside a repeating row the search also lists the item's fields.
-// initial: the draft to start from when it differs from the saved text (keys typed before the box opened).
-// multiline: Enter starts a new line and Ctrl / Cmd + Enter saves (Text blocks); otherwise Enter saves.
+// Saved once (Enter or clicking away), so a typing session is one undo step. initial: the draft when it differs from the
+// saved text (keys typed before the box opened). multiline: Enter starts a new line and Ctrl / Cmd + Enter saves.
 export function CellTyping({ text, initial, multiline, listKey, onDone }: { text: string; initial?: string; multiline?: boolean; listKey?: string; onDone: (text: string | null) => void }) {
   const canvas = useContext(CanvasContext);
   const { index } = useFields();
@@ -649,13 +645,11 @@ export function CellTyping({ text, initial, multiline, listKey, onDone }: { text
 export function TableBlock(props: TableProps & { id: string; editing: boolean; usedKeys: string[] }): ReactElement {
   const state = useRenderState();
   const p = withDataColumns(props, state);
-  // On the canvas, clicking a cell focuses it in the panel's cell grid and the table bar.
   const canvas = useContext(CanvasContext);
   const live = p.editing && !!canvas && !state.paginated;
   const focus = useSyncExternalStore(cellFocus.subscribe, cellFocus.get, cellFocus.get);
   const tableRef = useRef<HTMLTableElement>(null);
   useEffect(() => (live && tableRef.current ? canvas!.attach(tableRef.current) : undefined), [live, canvas]);
-  // Double-click a cell to type in it on the page; Enter or clicking away saves, Escape cancels.
   const [typing, setTyping] = useState<{ r: number; c: number } | null>(null);
   const cellAt = (target: EventTarget | null) => {
     const td = (target as HTMLElement | null)?.closest?.("[data-cell]") as HTMLElement | null;

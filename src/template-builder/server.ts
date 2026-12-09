@@ -1,11 +1,5 @@
-// Server entry (Node, no DOM): renders a saved design with a record's values to HTML, for docgen-render to print
-// with Chrome. It uses the same blocks as the builder, so the output matches the builder's preview.
-//
-// Pages: the builder's preview measures pages in the browser. Without a browser this returns one flowing document with
-// @page size and margins; Chrome breaks the pages, the table header row repeats on each page, and Header / Footer
-// print once (top and bottom). For exact pages (repeating bands, carried totals, annexure pages) pass `plan`: the page
-// plan a browser measured for the same design and values (CmsTemplatePreview's onPlan). Each planned page is then
-// printed as one sheet.
+// Server entry (Node, no DOM): renders a design with a record's values to printable HTML with the builder's own blocks.
+// Node has no layout, so the pages flow (Chrome breaks them) unless `plan`, the pages a browser measured, is passed.
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BAND_TYPES, Bands, builderConfig, PinnedLayer, PINNED_TYPES, pageSize, resolveRoot, StaticBlock, themeVars, type RootProps } from "./config";
@@ -45,7 +39,7 @@ function defaultCss(): string {
   }
 }
 
-// Designs saved with older table formats (merged cells) are converted first.
+// Old saved designs with merged cells are converted first.
 export function migrateDesign(design: CmsDesign): CmsDesign {
   return { ...design, content: normalizeDesign(design.content) };
 }

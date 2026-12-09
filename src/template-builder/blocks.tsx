@@ -27,7 +27,7 @@ export function resolveText(text: string, state: RenderState, item?: CmsValues):
     .join("");
 }
 
-// rich: the text holds formatting markup (bold, lists, alignment; see rich.ts). Off for templates made before 10 Nov.
+// rich: the text holds formatting markup (see rich.ts); off for designs saved before rich text existed.
 export type TextProps = Common & { text: string; hide_empty_lines: boolean; rich?: boolean };
 
 function Marked({ marks, children }: { marks: Mark[]; children: ReactNode }) {
@@ -281,8 +281,7 @@ export function CheckboxBlock(p: CheckboxProps & Editing) {
   );
 }
 
-// The terms are typed in the template (one per line; fields allowed) or come from a field. 6 Nov: there is no clause
-// library; designs saved with source "clauses" print nothing until the terms are typed in.
+// Terms are typed lines or a field; designs saved with source "clauses" print nothing (there is no clause library).
 export type TermsProps = Common & {
   heading: string;
   source: "text" | "field" | "clauses";

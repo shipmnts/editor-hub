@@ -134,8 +134,7 @@ export function cellPreview(text: string, label: (key: string) => string | undef
     .replace(/\n/g, " ↵ ");
 }
 
-// ---- Interim format (10 Nov, a few hours): Fixed-grid rows with their own boxes and relative widths (split).
-// Only used to convert such designs back to one cell per column with spans.
+// ---- Old saved designs with fixed-grid rows of boxes: converted to one cell per column with spans. Remove once none remain.
 
 type BoxRow = GridRow & { split?: number[] };
 
@@ -193,7 +192,7 @@ export function boxesToColumns(rows: BoxRow[]): { columns: number; rows: Cells; 
   };
 }
 
-// ---- Designs saved before 10 Nov used merged cells. They are converted when the design is loaded.
+// ---- Old saved designs with merged cells: converted when loaded. Remove once none remain.
 
 type LegacyMerge = { r: number; c: number; rs: number; cs: number };
 type TableLike = {

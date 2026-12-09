@@ -1074,7 +1074,7 @@ export function CmsTemplateBuilder({
 }: CmsTemplateBuilderProps): ReactElement {
   const uiCtx = useMemo(() => uiState(ui), [ui?.Button, ui?.Select]);
   const { Button, Select } = uiCtx;
-  // Designs saved before 10 Nov used merged table cells; they are converted to row boxes / column spans here.
+  // Old saved designs with merged cells are converted on load.
   const content = useMemo(() => normalizeDesign(value.content), [value.content]);
   const [data, setData] = useState<CmsDesignContent>(content);
   const root = resolveRoot(data.root.props as Partial<RootProps>);

@@ -1,12 +1,5 @@
-// The page planner: where each page ends, from measured heights only. It touches no DOM and imports nothing at run
-// time, so it is unit-tested on recorded measurements (tests/template-builder/pager.test.mts); paginate.tsx measures
-// the blocks in the browser and passes the heights in.
-//
-// Rules: header and footer bands and "every page" blocks take their space on each page; a Page break starts a new
-// page; a block that does not fit moves whole to the next page ("keep on one page" tables too); long tables split
-// between rows (header row repeated, a continuation line, group headings never last on a page, keep at least N rows
-// together, most rows on the first page); too-wide tables print their column parts in turn; long lists can go to
-// annexure pages after the document; "last page" blocks and bands get room on the last page.
+// The page planner: where each page ends, from measured heights only. No DOM and no run-time imports, so it is
+// unit-tested on recorded heights (paginate.tsx measures them in the browser).
 import type { TableSlice } from "./render";
 
 export type PagerRow = { h: number; item?: boolean; keep?: boolean; group?: boolean };
