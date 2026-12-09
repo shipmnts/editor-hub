@@ -9,6 +9,7 @@
 //
 // Everything runs in the browser after the canvas has rendered; importing this module touches no DOM.
 import { onDesignPage } from "./pages";
+import { cssString } from "./selectors";
 
 export const SHEET_GAP_MM = 8;
 const PX_PER_MM = 96 / 25.4;
@@ -32,7 +33,6 @@ export type CanvasPagesInput = {
 
 type Boundary = { page: number; selector: string; kind: "block" | "row" };
 
-const cssId = (id: string) => id.replace(/["\\]/g, "\\$&");
 
 function styleFor(doc: Document): HTMLStyleElement {
   let el = doc.getElementById(STYLE_ID) as HTMLStyleElement | null;
@@ -118,7 +118,7 @@ export function layoutCanvasPages(input: CanvasPagesInput): CanvasPages {
       return;
     }
     const h = heights[i];
-    const sel = `[data-puck-component="${cssId(id)}"]`;
+    const sel = `[data-puck-component="${cssString(id)}"]`;
     if (type === "PageBreak") {
       // The break opens the next sheet and stays at its top, so the page it starts (Add page) is there to drop
       // blocks onto even while it is empty; everything after it follows on that sheet.
@@ -187,7 +187,7 @@ export function layoutCanvasPages(input: CanvasPagesInput): CanvasPages {
     // in the upper half would land before the break, on the previous page.
     const prevIsBreak = !!prev && types[prev.dataset.puckComponent || ""] === "PageBreak";
     const tail = prev && !prevIsBreak ? Math.max(0, Math.min(space, Math.round(sheetEnd - (prev.getBoundingClientRect().bottom - pageTop)))) : 0;
-    if (prev && tail) dragCss += `${DRAGGING} [data-puck-component="${cssId(prev.dataset.puckComponent || "")}"]{padding-bottom:${tail}px !important}\n`;
+    if (prev && tail) dragCss += `${DRAGGING} [data-puck-component="${cssString(prev.dataset.puckComponent || "")}"]{padding-bottom:${tail}px !important}\n`;
     dragCss += `${DRAGGING} ${b.selector}{margin-top:0 !important;padding-top:${space - tail}px !important}\n`;
   }
   css += dragCss;

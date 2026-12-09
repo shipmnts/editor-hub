@@ -6,6 +6,7 @@ import { planPages, type PagerBlock, type PagerMeasures } from "./pager";
 import type { CmsComponentData } from "./types";
 import type { Rules } from "./values";
 import { onDesignPage, pageCount, usesPageLists } from "./pages";
+import { cssString } from "./selectors";
 
 const PX_PER_MM = 96 / 25.4;
 const CONT_TEXT_MM = 5;
@@ -157,10 +158,10 @@ function Measure({
 
 // Reads the measuring box: block heights, the rows of each table, and how many column parts a too-wide table has.
 function domMeasures(el: HTMLDivElement): PagerMeasures {
-  const box = (key: string) => el.querySelector(`[data-m="${key}"]`) as HTMLElement | null;
+  const box = (key: string) => el.querySelector(`[data-m="${cssString(key)}"]`) as HTMLElement | null;
   return {
     height: (key) => box(key)?.getBoundingClientRect().height ?? 0,
-    parts: (id) => el.querySelectorAll(`[data-m^="${id}#"]`).length,
+    parts: (id) => el.querySelectorAll(`[data-m^="${cssString(id)}#"]`).length,
     table: (key) => {
       const b = box(key);
       if (!b) return null;
