@@ -384,7 +384,12 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
   const subCarry = (sub: CmsValues) => (p.carry_field && carryInSub ? num(sub[p.carry_field]) : undefined);
   const itemRowsRaw = (item: CmsValues, i: number): Row[] => {
     const out: Row[] = [];
-    const subs = p.format === "subtable" && p.sub_list ? ((item[p.sub_list] as CmsValues[]) || []) : [];
+    const subsAll = p.format === "subtable" && p.sub_list ? listValue(item[p.sub_list]) : [];
+    // Empty sub-items go before the merge is built, or the merged cell would span rows that are no longer there.
+    const subs =
+      beside && mode === "values" && p.hide_empty_rows
+        ? subsAll.filter((sub) => templateRow(p, p.sub_row, "", "body", { ...item, ...sub }).cells.some((c) => !cellIsEmpty(c.text, c.scope ?? values, c.item)))
+        : subsAll;
     if (beside) {
       const parent = templateRow(p, from, `i${i}-p`, "body", item);
       if (!subs.length) return [{ ...parent, zebra: i % 2 === 1 }];

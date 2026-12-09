@@ -369,6 +369,12 @@ test("a continued page leaves out the repeated merged cell of a hidden column", 
   assert.deepEqual(rows[1], ["X2", "B2"]);
 });
 
+test("hide empty rows keeps the merged cell's rowspan equal to the rows left", opts, () => {
+  const v = { "o.items": [{ "item.name": "A", "o.subs": [{ "sub.x": "X1", "sub.b": "B1" }, { "sub.x": "", "sub.b": "" }, { "sub.x": "X3", "sub.b": "B3" }] }, { "item.name": "B", "o.subs": [{ "sub.x": "Y1", "sub.b": "C1" }] }] };
+  const rows = rowsOf(server.renderHtml(besideTable(null, { hide_empty_rows: true }), v, { fragment: true }));
+  assert.deepEqual(rows.slice(1), [["X1", 'rowspan="2"A', "B1"], ["X3", "B3"], ["Y1", "B", "C1"]]);
+});
+
 const rowsTable = (extra: Record<string, unknown> = {}) =>
   withContent([
     {
