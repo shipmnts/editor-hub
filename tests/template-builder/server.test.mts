@@ -338,6 +338,37 @@ test("a Letterhead from the library prints the page parts it is given", opts, ()
   assert.match(server.renderHtml(withContent([lh]), {}, { fragment: true, pageParts: parts }), /ACME HEADER/);
 });
 
+const besideTable = (cols: unknown, extra: Record<string, unknown> = {}) =>
+  withContent([
+    {
+      type: "Table",
+      props: {
+        id: "t", format: "subtable", header_rows: 1, repeat_list: "o.items", repeat_from: 1, repeat_to: 2, sub_list: "o.subs", sub_row: 2, parent_beside: true,
+        only_where: { match: "all", rules: [] }, sort_by: "", sort_dir: "asc", group_by: "", if_none: "", hide_empty_lines: false, hide_empty_columns: false,
+        repeat_header: true, widths: "", borders: "all", zebra: false, header_fill: "", end_text: "", top_text: "", style: {}, rules: { print_on: "once" },
+        grid: { columns: 3, rows: [{ cells: ["H0", "H1", "H2"] }, { cells: ["", "{item.name}", ""] }, { cells: ["{sub.x}", "", "{sub.b}"] }], ...(cols ? { cols } : {}) },
+        ...extra,
+      },
+    },
+  ]);
+const rowsOf = (html: string) =>
+  [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<(t[dh])([^>]*)>(.*?)<\/\1>/g)].map((c) => `${/rowspan="(\d+)"/.exec(c[2])?.[0] ?? ""}${c[3].replace(/<[^>]+>/g, "")}`));
+const subValues = { flag: false, "o.items": [{ "item.name": "ITEM-A", "o.subs": [{ "sub.x": "X1", "sub.b": "B1" }, { "sub.x": "X2", "sub.b": "B2" }, { "sub.x": "X3", "sub.b": "B3" }] }] };
+const secondPage = { bodyEnd: 1, pages: [{ items: [{ id: "t", slice: { from: 0, to: 1, continued: false, continues: true } }] }, { items: [{ id: "t", slice: { from: 1, to: 3, continued: true, continues: false } }] }] };
+const hideWhen = { show_when: { match: "all", rules: [{ key: "flag", op: "is_true" }] } };
+const secondTable = (d: unknown) => "<table" + server.renderHtml(d, subValues, { plan: secondPage, fragment: true }).split("<table")[2];
+
+test("a continued page prints the repeated merged cell in its own column", opts, () => {
+  assert.deepEqual(rowsOf(secondTable(besideTable(null)))[1], ["X2", 'rowspan="2"ITEM-A', "B2"]);
+  assert.deepEqual(rowsOf(secondTable(besideTable([hideWhen, null, null])))[1], ['rowspan="2"ITEM-A', "B2"]);
+});
+
+test("a continued page leaves out the repeated merged cell of a hidden column", opts, () => {
+  const rows = rowsOf(secondTable(besideTable([null, hideWhen, null])));
+  assert.deepEqual(rows[0], ["H0", "H2"]);
+  assert.deepEqual(rows[1], ["X2", "B2"]);
+});
+
 const rowsTable = (extra: Record<string, unknown> = {}) =>
   withContent([
     {

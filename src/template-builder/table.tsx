@@ -120,7 +120,7 @@ type Row = {
   // What this row adds to the carried total (the item's, or the sub-item's, carry field).
   carry?: number;
   // The item's cells merged down beside its sub-items (removed from this row): a page starting here prints them again.
-  merged?: { at: number; cell: Cell }[];
+  merged?: { cell: Cell }[];
   mergedLeft?: number;
 };
 
@@ -328,7 +328,8 @@ function dropColumns(row: Row, hidden: Set<number>): Row {
       return span ? { ...cell, colSpan: span } : null;
     })
     .filter(Boolean) as Cell[];
-  return { ...row, cells };
+  const merged = row.merged?.filter((m) => m.cell.col === undefined || !hidden.has(m.cell.col));
+  return { ...row, cells, ...(merged ? { merged } : {}) };
 }
 
 // extraHidden: columns left out of this part of a too-wide table.
@@ -397,7 +398,7 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
           if (j === 0) sr.cells[at] = merged;
           else {
             sr.cells.splice(at, 1);
-            sr.merged = [...(sr.merged ?? []), { at, cell: merged }];
+            sr.merged = [...(sr.merged ?? []), { cell: merged }];
             sr.mergedLeft = subs.length - j;
           }
         });
