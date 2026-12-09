@@ -443,3 +443,12 @@ test("image addresses other than http(s) and data images print nothing", opts, (
   assert.doesNotMatch(server.renderHtml(imageDesign({ source: "url", url: "file:///etc/hosts" }), {}, { fragment: true }), /<img/);
 });
 
+const codeDesign = (kind: string) => withContent([{ type: "Qr", props: { id: "q", kind, content: "{v}", size_mm: 20, caption: "", style: {}, rules: {} } }]);
+
+test("a QR code that is too long and a barcode with unsupported characters print nothing instead of failing", opts, () => {
+  assert.doesNotThrow(() => server.renderHtml(codeDesign("qr"), { v: "x".repeat(3000) }, { fragment: true }));
+  assert.match(server.renderHtml(codeDesign("qr"), { v: "x".repeat(3000) }, { fragment: true }), /too long for a QR code/);
+  assert.match(server.renderHtml(codeDesign("barcode"), { v: "é" }, { fragment: true }), /Code 128 can hold only/);
+  assert.match(server.renderHtml(codeDesign("barcode"), { v: "AB-12" }, { fragment: true }), /<svg/);
+  assert.match(server.renderHtml(codeDesign("qr"), { v: "hello" }, { fragment: true }), /<svg/);
+});

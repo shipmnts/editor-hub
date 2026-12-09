@@ -11,8 +11,11 @@ const CODE128 = (
   "114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112"
 ).split(" ");
 
+const Unprintable = ({ why }: { why: string }) => <span className="cms-code-missing" title={why} />;
+
 export function Barcode({ text, height = 40 }: { text: string; height?: number }) {
-  const chars = [...(text || " ")].map((ch) => Math.min(95, Math.max(0, ch.charCodeAt(0) - 32)));
+  if (/[^\x20-\x7e]/.test(text || "")) return <Unprintable why="Code 128 can hold only basic letters, digits and symbols" />;
+  const chars = [...(text || " ")].map((ch) => ch.charCodeAt(0) - 32);
   const checksum = chars.reduce((sum, v, i) => sum + v * (i + 1), 104) % 103;
   const codes = [104, ...chars, checksum, 106];
   const bars: { x: number; w: number }[] = [];
@@ -36,8 +39,12 @@ export function Barcode({ text, height = 40 }: { text: string; height?: number }
 
 export function QrCode({ text }: { text: string }) {
   const qr = qrcode(0, "M");
-  qr.addData(text || " ");
-  qr.make();
+  try {
+    qr.addData(text || " ");
+    qr.make();
+  } catch {
+    return <Unprintable why="The text is too long for a QR code" />;
+  }
   const n = qr.getModuleCount();
   const cells: string[] = [];
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) cells.push(`M${c + 2} ${r + 2}h1v1h-1z`);
