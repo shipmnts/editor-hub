@@ -40,6 +40,7 @@ import {
   PageNumber,
 } from "docx";
 import { pageSize, type PageSetup } from "./paper";
+import { stripXmlControl } from "./xmlText";
 
 type Block = Paragraph | Table;
 
@@ -148,7 +149,8 @@ function runStyle(el: Element) {
 
 // Text as runs. Where the page keeps line breaks (white-space: pre-wrap, as in "label : value" cells), each
 // newline becomes a Word line break; elsewhere spaces collapse as they do in HTML.
-function pushText(raw: string, el: Element, out: ParagraphChild[]) {
+function pushText(unclean: string, el: Element, out: ParagraphChild[]) {
+  const raw = stripXmlControl(unclean);
   const keep = /^pre/.test(getComputedStyle(el).whiteSpace);
   const style = runStyle(el);
   if (!keep) {
@@ -627,7 +629,7 @@ export async function renderDocxBlob(pages: HTMLElement, root: PageSetup, title 
   const sections: ISectionOptions[] = [];
   for (const page of sheets) sections.push(await sectionOf(page, root));
   const doc = new Document({
-    title,
+    title: stripXmlControl(title),
     creator: "Document CMS",
     styles: { default: { document: { run: { font: root.font || "Arial", size: Math.round((root.base_pt ?? 9) * 2) } } } },
     sections,
