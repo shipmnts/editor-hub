@@ -308,3 +308,18 @@ test("a transposed table set to hide empty lines leaves out a cell's lines whose
   assert.match(html, /Basis: <\/span><span>Sailing/);
   assert.equal((html.match(/Basis:/g) || []).length, 1);
 });
+
+const withContent = (content: unknown[], root: Record<string, unknown> = {}) => ({
+  ...design,
+  content: { root: { props: { paper: "A4", orientation: "portrait", margin_mm: 12, ...root } }, content },
+});
+
+test("root props cannot break out of the page CSS", opts, () => {
+  const d = withContent([], { margin_mm: "0mm}</style><img src=x onerror=alert(1)><style>", paper: "constructor", font: "x;}</style><b>", accent: "red;}</style><i>" });
+  const html: string = server.renderHtml(d, values);
+  assert.doesNotMatch(html, /<img src=x|<b>|<i>|onerror/);
+  assert.match(html, /@page\{size:210mm 297mm;margin:12mm\}/);
+  assert.match(server.renderHtml(withContent([], { margin_mm: "20" }), values), /margin:20mm\}/);
+  assert.match(server.renderHtml(withContent([], { margin_mm: 9999 }), values), /margin:100mm\}/);
+});
+

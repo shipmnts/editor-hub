@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from "react";
-import { rootDefaults, type RootProps } from "./config";
+import { resolveRoot, type RootProps } from "./config";
 import { PagedView } from "./paginate";
 import { normalizeDesign } from "./grid";
 import { EMPTY_PARTS, RenderContext, type RenderState } from "./render";
@@ -9,7 +9,7 @@ import type { CmsTemplatePreviewProps } from "./types";
 // Paginated, read-only rendering of a design with values: the same pages as Preview pages in the builder.
 export function CmsTemplatePreview({ value: saved, assets, values, variables, printOptions, pageParts, user, onPlan }: CmsTemplatePreviewProps): ReactElement {
   const value = useMemo(() => ({ ...saved, content: normalizeDesign(saved.content) }), [saved]);
-  const root = { ...rootDefaults(), ...(value.content.root.props as Partial<RootProps>) } as RootProps;
+  const root = resolveRoot(value.content.root.props as Partial<RootProps>);
   const state = useMemo<RenderState>(() => {
     const index = buildIndex(variables ?? [], [], root.print_options);
     const options = { ...optionDefaults(root.print_options), ...printOptions };

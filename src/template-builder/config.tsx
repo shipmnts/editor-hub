@@ -165,6 +165,33 @@ export const rootDefaults = (): RootProps => ({
   box_border: "normal",
 });
 
+const finite = (v: unknown, fallback: number, min: number, max: number) => {
+  const n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN;
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+const SAFE_FONT = /^[\w\s,'"-]{1,120}$/;
+const SAFE_COLOR = /^(#[0-9a-f]{3,8}|[a-z]{3,30}|(?:rgb|hsl)a?\([\d\s.,%/]+\))$/i;
+const has = (o: object, k: unknown) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
+
+// The saved root is design JSON a user can edit, and its values reach CSS, so every one is checked here once.
+export function resolveRoot(props: Partial<RootProps> | undefined): RootProps {
+  const base = { ...rootDefaults(), ...props } as RootProps;
+  const d = rootDefaults();
+  return {
+    ...base,
+    paper: has(PAPER_MM, base.paper) ? base.paper : d.paper,
+    orientation: base.orientation === "landscape" ? "landscape" : "portrait",
+    margin_mm: finite(base.margin_mm, d.margin_mm, 0, 100),
+    base_pt: finite(base.base_pt, d.base_pt, 4, 72),
+    min_left_mm: finite(base.min_left_mm, d.min_left_mm, 0, 300),
+    font: typeof base.font === "string" && SAFE_FONT.test(base.font) ? base.font : base.font === "" ? "" : d.font,
+    accent: typeof base.accent === "string" && SAFE_COLOR.test(base.accent.trim()) ? base.accent.trim() : d.accent,
+    box_border: has(BORDER_PT, base.box_border) ? base.box_border : d.box_border,
+    print_options: Array.isArray(base.print_options) ? base.print_options : [],
+    ...(base.height_mm === undefined ? {} : { height_mm: finite(base.height_mm, 0, 0, 2000) }),
+  };
+}
+
 const BORDER_PT: Record<RootProps["box_border"], string> = { thin: "0.4pt", normal: "0.6pt", thick: "1pt", none: "0" };
 
 // Page & theme values the blocks read through CSS variables, so the canvas, preview and outputs match.

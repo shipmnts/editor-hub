@@ -8,7 +8,7 @@
 // printed as one sheet.
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BAND_TYPES, Bands, builderConfig, PinnedLayer, PINNED_TYPES, pageSize, rootDefaults, StaticBlock, themeVars, type RootProps } from "./config";
+import { BAND_TYPES, Bands, builderConfig, PinnedLayer, PINNED_TYPES, pageSize, resolveRoot, StaticBlock, themeVars, type RootProps } from "./config";
 import { normalizeDesign } from "./grid";
 import { EMPTY_PARTS, RenderContext, type RenderState } from "./render";
 import { fromPagePlan, PlanPages, type CmsPagePlan } from "./paginate";
@@ -52,7 +52,7 @@ export function migrateDesign(design: CmsDesign): CmsDesign {
 
 export function renderHtml(design: CmsDesign, values: CmsValues, options: RenderHtmlOptions = {}): string {
   const { content: data } = migrateDesign(design);
-  const root = { ...rootDefaults(), ...(data.root?.props as Partial<RootProps>) } as RootProps;
+  const root = resolveRoot(data.root?.props as Partial<RootProps>);
   const content = (data.content || []) as CmsComponentData[];
   const index = buildIndex(options.variables ?? [], [], root.print_options);
   const opts = { ...optionDefaults(root.print_options), ...options.printOptions };

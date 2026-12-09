@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { addPage, deletePage, pageCount, pageOfBlock } from "./pages";
 import { PageCountContext } from "./pagesUi";
 import { ActionBar, createUsePuck, Drawer, Puck, registerOverlayPortal, useGetPuck, type Config, type Data } from "@puckeditor/core";
-import { BAND_TYPES, builderConfig, COMPONENT_LABELS, pageSize, rootDefaults, type RootProps } from "./config";
+import { BAND_TYPES, builderConfig, COMPONENT_LABELS, pageSize, resolveRoot, rootDefaults, type RootProps } from "./config";
 import { startExample, trackExample, type LoadedExample } from "./examples";
 import { FieldsContext, PrintOptionsEditor, useFields, VariableSelect, type FieldsState } from "./fields";
 import { downloadWord, printPages } from "./output";
@@ -1077,7 +1077,7 @@ export function CmsTemplateBuilder({
   // Designs saved before 10 Nov used merged table cells; they are converted to row boxes / column spans here.
   const content = useMemo(() => normalizeDesign(value.content), [value.content]);
   const [data, setData] = useState<CmsDesignContent>(content);
-  const root = { ...rootDefaults(), ...(data.root.props as Partial<RootProps>) } as RootProps;
+  const root = resolveRoot(data.root.props as Partial<RootProps>);
   const printOptions = root.print_options;
   const optionsKey = JSON.stringify(printOptions);
   const index = useMemo(
@@ -1203,7 +1203,7 @@ export function CmsTemplateBuilder({
   };
 
   function outputRoot(content: CmsDesignContent): RootProps {
-    const base = { ...rootDefaults(), ...(content.root.props as Partial<RootProps>) } as RootProps;
+    const base = resolveRoot(content.root.props as Partial<RootProps>);
     return landscape ? { ...base, orientation: "landscape" } : base;
   }
 
