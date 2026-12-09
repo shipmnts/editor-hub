@@ -151,6 +151,10 @@ const toNum = (v: unknown) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+const isNumeric = (v: unknown) => typeof v === "number" || (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)));
+// A quoted text always joins; a field value joins only when it is not a number (decimals often arrive as strings).
+const isText = (n: Node, v: unknown) => n.k === "str" || (typeof v === "string" && !isNumeric(v));
+
 function listItems(path: string, scope: FormulaScope): { items: CmsValues[]; field: string } {
   const listKey = scope.listOf(path);
   if (listKey) return { items: listValue(scope.values[listKey]), field: path };
@@ -173,7 +177,7 @@ function evalNode(node: Node, scope: FormulaScope): unknown {
       const b = evalNode(node.b, scope);
       switch (node.op) {
         case "+":
-          return typeof a === "string" || typeof b === "string" ? `${a ?? ""}${b ?? ""}` : toNum(a) + toNum(b);
+          return isText(node.a, a) || isText(node.b, b) ? `${a ?? ""}${b ?? ""}` : toNum(a) + toNum(b);
         case "-":
           return toNum(a) - toNum(b);
         case "*":

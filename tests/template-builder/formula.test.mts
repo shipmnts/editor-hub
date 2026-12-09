@@ -50,3 +50,14 @@ test("lookup() finds a value in the row item's list or a record list", () => {
   assert.equal(evaluateFormula('lookup(tariff, x.k, "a", x.v) * 2', s).value, 14);
   assert.ok(evaluateFormula("lookup(c.rates)", s).error);
 });
+
+test("+ adds numbers and numeric strings, and joins text", () => {
+  assert.equal(evaluateFormula("a + b", scope({ a: "5.00", b: "2.50" })).value, 7.5);
+  assert.equal(evaluateFormula("a + b", scope({ a: 5, b: "2" })).value, 7);
+  assert.equal(evaluateFormula('"No. " + a', scope({ a: "5" })).value, "No. 5");
+  assert.equal(evaluateFormula("a + b", scope({ a: "AB-", b: "5" })).value, "AB-5");
+});
+
+test("a field named like an object property reads nothing", () => {
+  assert.equal(evaluateFormula("constructor", scope({})).value, undefined);
+});
