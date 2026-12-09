@@ -164,7 +164,6 @@ export const annexureDefaults = (): TableAnnexure => ({
   heading: "Annexure {annexure}",
 });
 export const fillAnnex = (text: string, letter: string) => (text || "").replace(/\{annexure\}/g, letter);
-export const annexLetter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
 
 // Whether the table goes to an annexure on this record: more items (after Only where) than allowed in place.
 // Tables the pager may move to an annexure when they don't fit the page.

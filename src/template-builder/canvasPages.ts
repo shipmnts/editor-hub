@@ -206,8 +206,3 @@ export function layoutCanvasPages(input: CanvasPagesInput): CanvasPages {
   }));
   return { sheets, bands, sheetPages: Array.from({ length: sheets }, (_, n) => sheetDesign[n] ?? design) };
 }
-
-export function clearCanvasPages(doc: Document) {
-  const el = doc.getElementById(STYLE_ID);
-  if (el) el.textContent = "";
-}
