@@ -427,3 +427,9 @@ test("odd option and value shapes print something sensible instead of throwing",
   assert.equal(server.formatValue({ a: 1 }, num), "");
 });
 
+test("an amount converts with the record's exchange rates and prints unconverted without one", opts, () => {
+  const v = { cur: "USD", "company.default_currency": "INR", "company.exchange_rates": [{ "rate.currency": "USD", "rate.to_base": 80 }] };
+  assert.equal(server.formatValue(10, amountVar, "auto", v, undefined, { convert: { to: "INR" } }), "INR 800.00");
+  assert.equal(server.formatValue(10, amountVar, "auto", { cur: "USD" }, undefined, { convert: { to: "INR" } }), "USD 10.00");
+});
+
