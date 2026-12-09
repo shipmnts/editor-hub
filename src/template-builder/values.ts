@@ -183,6 +183,7 @@ function formatOne(raw: unknown, variable: VariableEntry | undefined, format: Va
   if (isEmpty(raw)) return "";
   const asText = (x: unknown) => (x && typeof x === "object" ? Object.values(x as object).filter((v) => !isEmpty(v)).join(" ") : String(x));
   if (Array.isArray(raw)) return applyCase(joinList(raw.map(asText), opts), opts.case);
+  if (typeof raw === "object") return "";
   if (opts.as_text) return applyCase(String(raw), opts.case);
   const type = variable?.type;
   const effective: ValueFormat =
@@ -212,7 +213,7 @@ function formatOne(raw: unknown, variable: VariableEntry | undefined, format: Va
   const withUnit = (s: string) => (unit ? `${s} ${unit}` : s);
   const numeric = typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "" && !Number.isNaN(Number(raw)));
   if (numeric && Number(raw) === 0 && opts.zero && opts.zero !== "show") return zeroText(opts) ?? "";
-  const dec = opts.decimals;
+  const dec = Number.isInteger(opts.decimals) ? Math.min(20, Math.max(0, opts.decimals!)) : undefined;
   const out = (() => {
     switch (effective) {
       case "number":
@@ -257,7 +258,7 @@ function formatOne(raw: unknown, variable: VariableEntry | undefined, format: Va
         return applyCase(String(raw), effective);
       default:
         if ((DATE_STYLES as string[]).includes(effective)) return formatDate(raw, effective as DateStyle);
-        if (type === "boolean") return raw ? "Yes" : "No";
+        if (type === "boolean") return raw === true || ["true", "yes", "1"].includes(String(raw).toLowerCase()) ? "Yes" : "No";
         return String(raw);
     }
   })();

@@ -415,3 +415,15 @@ test("a value path named like an object property prints nothing", opts, () => {
   assert.doesNotMatch(html, /native code|object Object/);
 });
 
+const amountVar = { key: "a", label: "A", type: "amount", currency_key: "cur" };
+const num = { key: "n", label: "N", type: "number" };
+
+test("odd option and value shapes print something sensible instead of throwing", opts, () => {
+  assert.doesNotThrow(() => server.formatValue(1.5, num, "auto", {}, undefined, { decimals: 101 }));
+  assert.doesNotThrow(() => server.formatValue(1.5, num, "auto", {}, undefined, { decimals: -1 }));
+  assert.equal(server.formatValue(1.5, num, "auto", {}, undefined, { decimals: 101 }), "1.5".padEnd(2 + 20, "0"));
+  assert.equal(server.formatValue("false", { key: "b", label: "B", type: "boolean" }), "No");
+  assert.equal(server.formatValue("true", { key: "b", label: "B", type: "boolean" }), "Yes");
+  assert.equal(server.formatValue({ a: 1 }, num), "");
+});
+
