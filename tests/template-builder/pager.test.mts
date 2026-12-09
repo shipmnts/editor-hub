@@ -119,3 +119,8 @@ test("column parts of a too-wide table print in turn, each part after the first 
   assert.equal(plan.pages.length, 2);
   assert.deepEqual(plan.pages.map((p) => p.items[0].slice?.chunk), [0, 1]);
 });
+
+test("pulling rows back for keep-rows never leaves a group heading last on a page", () => {
+  const t = { head: 0, rows: rows(8, 20, (i) => (i === 4 ? { group: true, item: false } : {})) };
+  assert.deepEqual(shape(planPages(input([table("t", { keepRows: 3 })], 150), measures({}, { t }))), [["0:0-4"], ["0:4-8"]]);
+});

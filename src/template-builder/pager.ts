@@ -211,11 +211,14 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
       // A group heading never ends a page: it moves to the next page with its first row. So does an item with
       // sub-items merged beside it, unless it is longer than a third of a page: it then splits, and the next page
       // prints its merged cells again (as a browser splits a long merged cell).
-      while (to < heights.length && to - 1 >= from && isGroup[to - 1]) {
-        if (!isHeading[to - 1] && keptRunHeight(to - 1) > capacity(pages.length - 1, designPage) / 3) break;
-        to--;
-        room += heights[to];
-      }
+      const unorphan = () => {
+        while (to < heights.length && to - 1 >= from && isGroup[to - 1]) {
+          if (!isHeading[to - 1] && keptRunHeight(to - 1) > capacity(pages.length - 1, designPage) / 3) break;
+          to--;
+          room += heights[to];
+        }
+      };
+      unorphan();
       // "Keep at least N rows together": too few rows at the bottom of a page move on with the rest, and too few
       // left for the next page pull rows over from this one.
       if (keepN > 1 && to < heights.length && to > from) {
@@ -227,6 +230,7 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
             to--;
             room += heights[to];
           }
+          unorphan();
         }
       }
       if (to === from) {
