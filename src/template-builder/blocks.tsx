@@ -2,10 +2,10 @@ import { parseRich, type Mark, type RichLine } from "./rich";
 import type { FormatOptions } from "./formats";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { Barcode, QrCode } from "./barcode";
-import { evaluateFormula } from "./formula";
+import { evaluateFormula, listValue } from "./formula";
 import { Block, canSee, Chip, linesWithValues, listOf, TokenText, useRenderState, type Align, type BlockStyle, type RenderState } from "./render";
 import type { CmsValues } from "./types";
-import { converterFor, evaluateCondition, evaluateGroup, formatFormulaResult, formatValue, isEmpty, splitTokens, type Condition, type RuleGroup, type Rules, type ValueFormat } from "./values";
+import { converterFor, evaluateCondition, evaluateGroup, formatFormulaResult, formatValue, isEmpty, lookup, splitTokens, type Condition, type RuleGroup, type Rules, type ValueFormat } from "./values";
 
 type Common = { style?: BlockStyle; rules?: Rules };
 type Editing = { editing: boolean; usedKeys: string[] };
@@ -21,7 +21,7 @@ export function resolveText(text: string, state: RenderState, item?: CmsValues):
       }
       if (mode === "names") return `[${index[part.key]?.label ?? part.key}]`;
       if (!canSee(state, part.key)) return "Ø";
-      return formatValue(item && part.key in item ? item[part.key] : values[part.key], index[part.key], "auto", values, item);
+      return formatValue(lookup(values, part.key, item), index[part.key], "auto", values, item);
     })
     .join("");
 }
@@ -120,11 +120,11 @@ export function FieldBlock(p: FieldProps & Editing) {
       </>
     );
   else {
-    const missing = filled.filter((v) => state.required?.includes(v.key) && isEmpty(values[v.key]));
+    const missing = filled.filter((v) => state.required?.includes(v.key) && isEmpty(lookup(values, v.key)));
     const parts = filled
       .map((v) => {
         if (!canSee(state, v.key)) return p.rules?.if_cant_see === "blank" ? "" : "Ø";
-        const text = formatValue(values[v.key], index[v.key], p.format, values, undefined, p.format_options);
+        const text = formatValue(lookup(values, v.key), index[v.key], p.format, values, undefined, p.format_options);
         return text ? `${v.prefix ?? ""}${text}${v.suffix ?? ""}` : "";
       })
       .filter(Boolean);
@@ -376,7 +376,7 @@ export type RouteProps = Common & { stops_list: string; stop_text: string; date_
 
 export function RouteBlock(p: RouteProps & Editing) {
   const { mode, values, index } = useRenderState();
-  const items: (CmsValues | undefined)[] = mode === "values" ? ((values[p.stops_list] as CmsValues[]) || []) : [undefined, undefined, undefined];
+  const items: (CmsValues | undefined)[] = mode === "values" ? listValue(values[p.stops_list]) : [undefined, undefined, undefined];
   const rows: (CmsValues | undefined)[][] = [];
   items.forEach((it, i) => {
     if (i % Math.max(1, p.wrap_after) === 0) rows.push([]);

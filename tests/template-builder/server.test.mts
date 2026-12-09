@@ -338,3 +338,28 @@ test("a Letterhead from the library prints the page parts it is given", opts, ()
   assert.match(server.renderHtml(withContent([lh]), {}, { fragment: true, pageParts: parts }), /ACME HEADER/);
 });
 
+const rowsTable = (extra: Record<string, unknown> = {}) =>
+  withContent([
+    {
+      type: "Table",
+      props: {
+        id: "t", format: "rows", header_rows: 1, repeat_list: "o.items", repeat_from: 1, repeat_to: 1, only_where: { match: "all", rules: [] }, sort_by: "", sort_dir: "asc",
+        group_by: "", if_none: "", borders: "all", widths: "", style: {}, rules: { print_on: "once" },
+        grid: { columns: 2, rows: [{ cells: ["Item", "Qty"] }, { cells: ["{item.name}", "{item.qty}"] }] },
+        ...extra,
+      },
+    },
+  ]);
+
+for (const bad of [{ a: 1 }, "x", 5, [null, 3]])
+  test(`a list value of ${JSON.stringify(bad)} prints an empty table`, opts, () => {
+    assert.doesNotThrow(() => server.renderHtml(rowsTable(), { "o.items": bad }, { fragment: true }));
+    assert.doesNotThrow(() => server.renderHtml(rowsTable({ format: "transposed" }), { "o.items": bad }, { fragment: true }));
+  });
+
+test("a value path named like an object property prints nothing", opts, () => {
+  const d = withContent([{ type: "Text", props: { id: "x", text: "[{constructor}][{__proto__}]", style: {}, rules: {} } }]);
+  const html: string = server.renderHtml(d, {}, { fragment: true });
+  assert.doesNotMatch(html, /native code|object Object/);
+});
+

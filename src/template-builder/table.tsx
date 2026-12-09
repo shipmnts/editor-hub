@@ -2,7 +2,8 @@ import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalSt
 import { cellFocus } from "./cellFocus";
 import type { CmsValues } from "./types";
 import { Block, CanvasContext, fontSizeCss, linesWithValues, TokenText, useRenderState, type Align, type BlockStyle, type RenderState, type Size } from "./render";
-import { evaluateGroup, formatValue, isEmpty, splitTokens, type RuleGroup, type Rules, type ValueFormat } from "./values";
+import { listValue } from "./formula";
+import { evaluateGroup, formatValue, isEmpty, lookup, splitTokens, type RuleGroup, type Rules, type ValueFormat } from "./values";
 import type { FormatOptions } from "./formats";
 import { applyMinWidths, expandColumns, spanCells, toPercents, wideChunks, type ColumnExpansion } from "./grid";
 import { CellMenu, ColumnResizer, edgesOf, GridLabels, type MenuState } from "./canvasTools";
@@ -173,7 +174,7 @@ export const annexWhenOverflowing = (p: TableProps, state: Pick<RenderState, "mo
 export function annexed(p: TableProps, state: Pick<RenderState, "mode" | "values">): boolean {
   const a = p.annexure;
   if (!a || a.when !== "more_than" || state.mode !== "values" || !isRepeating(p)) return false;
-  const items = ((state.values[p.repeat_list] as CmsValues[]) || []).filter((item) => evaluateGroup(p.only_where, state.values, item));
+  const items = listValue(state.values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, state.values, item));
   return items.length > Math.max(0, a.max_items || 0);
 }
 
@@ -193,7 +194,7 @@ export function shrinkPlan(p: TableProps, visible: number[], printable?: number,
 // names" mode shows each repeating column once, marked).
 export function withDataColumns<T extends TableProps>(p: T, state: Pick<RenderState, "mode" | "values">): T {
   if (state.mode !== "values" || p.format === "transposed" || p._col) return p;
-  const exp = expandColumns(p.grid, p.widths, (key) => (Array.isArray(state.values[key]) ? (state.values[key] as CmsValues[]) : []));
+  const exp = expandColumns(p.grid, p.widths, (key) => listValue(state.values[key]));
   return exp ? { ...p, grid: exp.grid, widths: exp.widths, _col: exp } : p;
 }
 
@@ -231,7 +232,7 @@ function cellIsEmpty(text: string, values: CmsValues, item?: CmsValues): boolean
   if (literal.replace(/[\s:/,·-]/g, "")) return false;
   return parts.filter((p) => p.kind === "token").every((p) => {
     const key = (p as { key: string }).key;
-    return isEmpty(item && key in item ? item[key] : values[key]);
+    return isEmpty(lookup(values, key, item));
   });
 }
 
@@ -445,8 +446,8 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
       }
       continue;
     }
-    let items = ((values[p.repeat_list] as CmsValues[]) || []).filter((item) => evaluateGroup(p.only_where, values, item));
-    if (p.format === "subtable" && p.sub_list && p.hide_empty_parents) items = items.filter((item) => ((item[p.sub_list] as CmsValues[]) || []).length > 0);
+    let items = listValue(values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, values, item));
+    if (p.format === "subtable" && p.sub_list && p.hide_empty_parents) items = items.filter((item) => listValue(item[p.sub_list]).length > 0);
     items = sortItems(items, p.sort_by, p.sort_dir);
     if (!items.length) {
       if (p.if_none) body.push({ key: "none", kind: "none", cells: [{ text: p.if_none, colSpan: p.grid.columns, rowSpan: 1, th: false }] });

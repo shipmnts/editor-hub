@@ -1,4 +1,4 @@
-import { amountInWordsIntl, evaluateFormula, formulaRefs } from "./formula";
+import { amountInWordsIntl, evaluateFormula, formulaRefs, hasOwn } from "./formula";
 import { applyCase, BASE_CURRENCY_KEY, convertAmount, convertUnit, DATE_STYLES, formatDate, formatNumber, joinList, RATES_KEY, ratesFrom, roundMoney, unitOf, zeroText, type DateStyle, type FormatOptions } from "./formats";
 import type { CmsComponentData, CmsDesignContent, CmsPrintOption, CmsValues, CmsVariable, CmsVariableGroup } from "./types";
 
@@ -109,8 +109,8 @@ export const variableLabel = (index: VariableIndex, key: string) =>
 export const isEmpty = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
 export function lookup(values: CmsValues, key: string, item?: CmsValues): unknown {
-  if (item && key in item) return item[key];
-  if (key in values) return values[key];
+  if (item && hasOwn(item, key)) return item[key];
+  if (hasOwn(values, key)) return values[key];
   if (key.endsWith(".count")) {
     const list = values[key.slice(0, -6)];
     return Array.isArray(list) ? list.length : 0;

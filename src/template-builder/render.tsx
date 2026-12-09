@@ -11,6 +11,7 @@ import {
   formatValue,
   hasConditions,
   isEmpty,
+  lookup,
   PRINT_ON,
   splitTokens,
   variableLabel,
@@ -195,7 +196,7 @@ export function TokenText({
         }
         if (mode === "names") return <Chip key={i} k={part.key} />;
         if (!canSee(state, part.key)) return <span key={i}>{mask === "blank" ? "" : "Ø"}</span>;
-        const raw = item && part.key in item ? item[part.key] : values[part.key];
+        const raw = lookup(values, part.key, item);
         if (isEmpty(raw) && state.required?.includes(part.key))
           return (
             <span key={i} className="cms-missing" title="Required: fill it on the record before printing">
@@ -218,7 +219,7 @@ export function linesWithValues(text: string, values: CmsValues, item?: CmsValue
       if (!fields.length) return true;
       return fields.some((p) => {
         const key = (p as { key: string }).key;
-        const v = item && key in item ? item[key] : values[key];
+        const v = lookup(values, key, item);
         return v !== undefined && v !== null && v !== "";
       });
     })

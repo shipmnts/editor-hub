@@ -141,6 +141,11 @@ export function parseFormula(src: string): Node {
   return node;
 }
 
+export const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+// A list value from a record: anything that is not an array is an empty list, and items that are not objects are left out.
+export const listValue = (v: unknown): CmsValues[] => (Array.isArray(v) ? v.filter((x): x is CmsValues => !!x && typeof x === "object" && !Array.isArray(x)) : []);
+
 const toNum = (v: unknown) => {
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -148,9 +153,9 @@ const toNum = (v: unknown) => {
 
 function listItems(path: string, scope: FormulaScope): { items: CmsValues[]; field: string } {
   const listKey = scope.listOf(path);
-  if (listKey) return { items: (scope.values[listKey] as CmsValues[]) || [], field: path };
+  if (listKey) return { items: listValue(scope.values[listKey]), field: path };
   const items = scope.values[path];
-  return { items: Array.isArray(items) ? (items as CmsValues[]) : [], field: "" };
+  return { items: listValue(items), field: "" };
 }
 
 function evalNode(node: Node, scope: FormulaScope): unknown {
@@ -160,7 +165,7 @@ function evalNode(node: Node, scope: FormulaScope): unknown {
     case "str":
       return node.v;
     case "ref":
-      return scope.item && node.path in scope.item ? scope.item[node.path] : scope.values[node.path];
+      return scope.item && hasOwn(scope.item, node.path) ? scope.item[node.path] : hasOwn(scope.values, node.path) ? scope.values[node.path] : undefined;
     case "neg":
       return -toNum(evalNode(node.a, scope));
     case "bin": {
@@ -226,7 +231,7 @@ function evalNode(node: Node, scope: FormulaScope): unknown {
         const name = (n: Node | undefined) => (n?.k === "ref" ? n.path : n?.k === "str" ? n.v : "");
         if (!list || list.k !== "ref" || !name(match) || !value || !name(field)) throw new Error("lookup() needs a list, a field to match, a value and the field to print");
         const fromItem = scope.item?.[list.path];
-        const items = (Array.isArray(fromItem) ? fromItem : Array.isArray(scope.values[list.path]) ? scope.values[list.path] : []) as CmsValues[];
+        const items = listValue(Array.isArray(fromItem) ? fromItem : scope.values[list.path]);
         const want = String(evalNode(value, scope) ?? "").toLowerCase();
         const hit = items.find((it) => String(it?.[name(match)] ?? "").toLowerCase() === want);
         return hit ? (hit[name(field)] as unknown) ?? null : null;
