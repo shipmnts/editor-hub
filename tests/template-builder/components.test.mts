@@ -43,16 +43,18 @@ test("every component renders without errors and matches its snapshot", opts, ()
 // editor-hub is public: its tests, snapshots and source hold no Shipmnts object names or entity catalogues.
 test("tests, snapshots and source use neutral names only", () => {
   const banned = /\b(shipments?|inquir(y|ies)|service_contracts?|shipmnts)\b|\b(shipment|inquiry|inquiry_option|service_contract)\./i;
-  const dirs = [new URL("./", import.meta.url).pathname, new URL("./__snapshots__/", import.meta.url).pathname, new URL("../../src/template-builder/", import.meta.url).pathname, new URL("../../playground/", import.meta.url).pathname];
+  const root = new URL("../../", import.meta.url).pathname;
+  const dirs = ["tests/template-builder/", "tests/template-builder/__snapshots__/", "src/template-builder/", "playground/", "dist/template-builder/", "scripts/", ".github/workflows/"].map((d) => root + d);
+  const files = ["webpack.config.js", "webpack.playground.js"].map((f) => root + f);
   const self = new URL(import.meta.url).pathname;
   const hits: string[] = [];
-  for (const dir of dirs)
-    for (const f of readdirSync(dir).filter((f) => /\.(mts|ts|tsx|json|css)$/.test(f))) {
-      const path = dir + f;
-      if (path === self) continue;
-      readFileSync(path, "utf8")
-        .split("\n")
-        .forEach((line, i) => banned.test(line) && hits.push(`${f}:${i + 1}: ${line.trim().slice(0, 80)}`));
-    }
+  const scan = (path: string) => {
+    if (path === self) return;
+    readFileSync(path, "utf8")
+      .split("\n")
+      .forEach((line, i) => banned.test(line) && hits.push(`${path.slice(root.length)}:${i + 1}: ${line.trim().slice(0, 80)}`));
+  };
+  for (const dir of dirs) if (existsSync(dir)) readdirSync(dir).filter((f) => /\.(mts|ts|tsx|json|css|js|cjs|mjs|mts|yml|map)$/.test(f)).forEach((f) => scan(dir + f));
+  files.filter(existsSync).forEach(scan);
   assert.deepEqual(hits, []);
 });

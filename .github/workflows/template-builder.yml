@@ -14,6 +14,9 @@ on:
       - "webpack.config.js"
       - "package.json"
       - "yarn.lock"
+      - "tsconfig*.json"
+      - "playground/**"
+      - ".github/**"
 
 permissions:
   contents: read
@@ -22,13 +25,15 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # Node's test runner strips TypeScript types from Node 22.18 on.
           node-version: "22"
           cache: yarn
       - run: yarn install --frozen-lockfile
+      - name: Types
+        run: npx tsc --noEmit -p tsconfig.template-builder.json
       - name: dist/ matches its sources
         run: yarn check:dist
       # React is a peer dependency; the server and component tests need it, so it is added for this run only.
