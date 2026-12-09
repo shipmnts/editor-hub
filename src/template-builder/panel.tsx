@@ -156,9 +156,11 @@ function TableContent({ p, set }: { p: TableProps; set: Set }) {
               />
             </div>
           </Row>
-          <Row label="Group by" hint="Adds a group heading row whenever the value changes. Sort by the same field so each group comes together.">
-            <VariableSelect value={p.group_by} onChange={(group_by) => set({ group_by })} listKey={p.repeat_list} itemsOnly allowNone />
-          </Row>
+          {p.format !== "transposed" && (
+            <Row label="Group by" hint="Adds a group heading row whenever the value changes. Sort by the same field so each group comes together.">
+              <VariableSelect value={p.group_by} onChange={(group_by) => set({ group_by })} listKey={p.repeat_list} itemsOnly allowNone />
+            </Row>
+          )}
           {p.group_by && p.format !== "transposed" && (
             <>
               <Row label="Group heading" hint="Empty prints the group's value. Fields of the group's first item can be used.">
@@ -176,10 +178,14 @@ function TableContent({ p, set }: { p: TableProps; set: Set }) {
               </Row>
             </>
           )}
-          <Toggle checked={!!p.hide_empty_rows} onChange={(hide_empty_rows) => set({ hide_empty_rows })} label="Hide rows with nothing to print" />
-          <Row label="If the list is empty, print">
-            <TextInput value={p.if_none} placeholder="Nothing" onChange={(if_none) => set({ if_none })} />
-          </Row>
+          {p.format !== "transposed" && (
+            <>
+              <Toggle checked={!!p.hide_empty_rows} onChange={(hide_empty_rows) => set({ hide_empty_rows })} label="Hide rows with nothing to print" />
+              <Row label="If the list is empty, print">
+                <TextInput value={p.if_none} placeholder="Nothing" onChange={(if_none) => set({ if_none })} />
+              </Row>
+            </>
+          )}
         </>
       )}
       <Row label="Header rows">

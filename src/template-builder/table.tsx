@@ -347,7 +347,10 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
   const subLabel = index[p.sub_list]?.label ?? p.sub_list;
 
   if (p.format === "transposed" && repeating) {
-    const items = mode === "values" ? ((values[p.repeat_list] as CmsValues[]) || []) : [undefined];
+    const items: (CmsValues | undefined)[] =
+      mode === "values"
+        ? sortItems(listValue(values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, values, item)), p.sort_by, p.sort_dir).map((item, i) => ({ ...item, [ROW_NO]: i + 1 }))
+        : [undefined];
     const all: Row[] = rows.map((row, r) => ({
       key: `t${r}`,
       kind: r < headerCount ? "header" : "body",

@@ -394,6 +394,21 @@ for (const bad of [{ a: 1 }, "x", 5, [null, 3]])
     assert.doesNotThrow(() => server.renderHtml(rowsTable({ format: "transposed" }), { "o.items": bad }, { fragment: true }));
   });
 
+test("a transposed table applies Only where, Sort by and the row number", opts, () => {
+  const d = withContent([
+    {
+      type: "Table",
+      props: {
+        id: "t", format: "transposed", header_rows: 1, repeat_list: "o.items", repeat_from: 1, repeat_to: 1,
+        only_where: { match: "all", rules: [{ key: "item.keep", op: "is_true" }] }, sort_by: "item.n", sort_dir: "desc", group_by: "", if_none: "", borders: "all", widths: "", style: {}, rules: { print_on: "once" },
+        grid: { columns: 2, rows: [{ cells: ["No", "{row.no}"] }, { cells: ["Name", "{item.name}"] }] },
+      },
+    },
+  ]);
+  const v = { "o.items": [{ "item.name": "a", "item.n": 1, "item.keep": true }, { "item.name": "b", "item.n": 2, "item.keep": false }, { "item.name": "c", "item.n": 3, "item.keep": true }] };
+  assert.deepEqual(rowsOf(server.renderHtml(d, v, { fragment: true })), [["No", "1", "2"], ["Name", "c", "a"]]);
+});
+
 test("a value path named like an object property prints nothing", opts, () => {
   const d = withContent([{ type: "Text", props: { id: "x", text: "[{constructor}][{__proto__}]", style: {}, rules: {} } }]);
   const html: string = server.renderHtml(d, {}, { fragment: true });
