@@ -43,8 +43,8 @@
   "src/template-builder/version.ts": "7865b0aa70f3b329a2d0af2e5b617f78d0316516adae02a664f492d9fd8da5ef",
   "src/template-builder/xmlText.ts": "c72f798db85a9869fa18668294d4e4f572c283d4c55e05ec001bafe9ab2e50e7",
   "webpack/strip-remote-font-loader.js": "bbf63761397dee84eac1805aa81e61470f1ee7ab9954ce3c77f4926e4d6597c6",
-  "webpack.config.js": "bffe6c1a107af8084cb33c433c3ed69d5f8a51e6b85f988e1e8d1ed261675160",
-  "package.json": "3bbf2665b68f94da70699856a70e285c865c5b75bebd22d64c73b9022f24ce9a",
+  "webpack.config.js": "ab410abe393b23bb2aa65d2f98416c903e18fee634681644df3a2b40a0cf7f2d",
+  "package.json": "18d71d4e009b6e1699905393a4d64769471eac82056051c55710bcf97e8bb8f8",
   "yarn.lock": "30c910418b888ec85068f0746590d45d2d3169117778485d814a4e284310ef0a",
   "tsconfig.template-builder.json": "8349cb9411ddf9de762d13fbc8537095030a8acc1eb44777094568758b6829d2",
   "tsconfig.json": "94c18350814c11e8d6ed78bd831447321b9973ad64f6514491a1b1a9db59e1fb"

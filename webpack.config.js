@@ -43,6 +43,19 @@ const richText = {
   module: {
     rules: [
       relaxEsmResolution,
+      {
+        // Quill's source mixes `import` with `module.exports` here (its own build runs Babel). Webpack makes `exports`
+        // read-only in an ES module, so the bundle throws on load unless this file is compiled to CommonJS first.
+        test: path.resolve(__dirname, "node_modules/quill/ui/icons.js"),
+        use: {
+          loader: "babel-loader",
+          options: {
+            babelrc: false,
+            configFile: false,
+            presets: [["@babel/preset-env", { modules: "commonjs", targets: { esmodules: true } }]],
+          },
+        },
+      },
       { test: /\.(js|jsx)$/, exclude: /node_modules/, use: babel },
       {
         test: /\.scss$/,
@@ -63,7 +76,12 @@ const richText = {
     react: "react",
     "react-dom": "react-dom",
   },
-  resolve: { extensions: [".js", ".jsx", ".ts"] },
+  resolve: {
+    extensions: [".js", ".jsx", ".ts"],
+    // quill 2.0.0-dev.3's main is a webpack dev build with one eval() per module, which needs 'unsafe-eval' in the
+    // apps' CSP. Build Quill from its source instead.
+    alias: { quill$: path.resolve(__dirname, "node_modules/quill/quill.js") },
+  },
   optimization: keepLicenseComments(),
   performance: { hints: false },
 };
