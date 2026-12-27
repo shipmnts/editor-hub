@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { amountInWords, amountInWordsIntl, evaluateFormula } from "../../src/template-builder/formula.ts";
+import { amountInWords, amountInWordsIntl, evaluateFormula, formulaFunctions, formulaRefs } from "../../src/template-builder/formula.ts";
 
 const scope = (values: Record<string, unknown>) => ({ values, listOf: (k: string) => (k.startsWith("charge.") ? "charges" : undefined) });
 
@@ -60,4 +60,16 @@ test("+ adds numbers and numeric strings, and joins text", () => {
 
 test("a field named like an object property reads nothing", () => {
   assert.equal(evaluateFormula("constructor", scope({})).value, undefined);
+});
+
+test("amounts in words round to paise / cents before splitting, so the whole amount carries", () => {
+  assert.equal(amountInWords(1.999), "Two Only");
+  assert.equal(amountInWords(-1.996), "Minus Two Only");
+  assert.equal(amountInWordsIntl(99.995, "USD"), "USD One Hundred Only");
+  assert.equal(amountInWords(12.5), "Twelve and Fifty Paise Only");
+});
+
+test("lookup() reads its quoted match and value fields, so they count as fields the formula uses", () => {
+  assert.deepEqual(formulaRefs('lookup(rows, "code", "A", "secret")'), ["rows", "code", "secret"]);
+  assert.deepEqual(formulaFunctions('CONVERT (x, "USD", "INR") + round(y, 2)'), ["convert", "round"]);
 });

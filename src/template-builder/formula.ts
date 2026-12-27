@@ -288,13 +288,38 @@ export function formulaRefs(src: string): string[] {
       else if (n.k === "bin") {
         walk(n.a);
         walk(n.b);
-      } else if (n.k === "call") n.args.forEach(walk);
+      } else if (n.k === "call") {
+        n.args.forEach(walk);
+        // lookup() also takes its match and value fields as quoted names; they are read like any field.
+        if (n.fn === "lookup") [n.args[1], n.args[3]].forEach((a) => a?.k === "str" && a.v && refs.push(a.v));
+      }
     };
     walk(parseFormula(src));
   } catch {
     // A formula that does not parse uses no fields.
   }
   return refs;
+}
+
+// The functions a formula calls (lower case, as the parser reads them).
+export function formulaFunctions(src: string): string[] {
+  const fns: string[] = [];
+  try {
+    const walk = (n: Node) => {
+      if (n.k === "neg") walk(n.a);
+      else if (n.k === "bin") {
+        walk(n.a);
+        walk(n.b);
+      } else if (n.k === "call") {
+        fns.push(n.fn);
+        n.args.forEach(walk);
+      }
+    };
+    walk(parseFormula(src));
+  } catch {
+    // A formula that does not parse calls nothing.
+  }
+  return fns;
 }
 
 const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
@@ -315,8 +340,10 @@ export function amountInWords(amount: number): string {
   if (!Number.isFinite(amount)) return "";
   const negative = amount < 0;
   const abs = Math.abs(amount);
-  let whole = Math.floor(abs);
-  const paise = Math.round((abs - whole) * 100);
+  // Rounded to paise first, so 1.999 is Two (not One and 100 paise).
+  const minor = Math.round(abs * 100);
+  let whole = Math.floor(minor / 100);
+  const paise = minor % 100;
   if (whole === 0 && paise === 0) return "Zero Only";
   const parts: string[] = [];
   const crore = Math.floor(whole / 10000000);
@@ -340,8 +367,9 @@ export function amountInWordsIntl(amount: number, currency = ""): string {
   if (!Number.isFinite(amount)) return "";
   const negative = amount < 0;
   const abs = Math.abs(amount);
-  let whole = Math.floor(abs);
-  const cents = Math.round((abs - whole) * 100);
+  const minor = Math.round(abs * 100);
+  let whole = Math.floor(minor / 100);
+  const cents = minor % 100;
   const parts: string[] = [];
   const scales: [number, string][] = [
     [1e12, "Trillion"],
