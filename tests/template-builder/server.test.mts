@@ -507,3 +507,24 @@ test("restricted fields stay hidden in images, signatures, terms, lookups, group
   const allowed: string = html(["rates.view"]);
   for (const shown of ["TOPLOGO", "TOPSIGN", "TOPTERMS", "4242"]) assert.match(allowed, new RegExp(shown), shown);
 });
+
+test("a table cell's number options apply to a formula's result", opts, () => {
+  const d = {
+    engine: "puck",
+    engine_version: "0.23.0",
+    content: designOf([
+      {
+        type: "Table",
+        props: {
+          ...server.componentDefaults("Table"),
+          id: "t",
+          header_rows: 0,
+          repeat_list: "",
+          grid: { columns: 2, rows: [{ cells: ["{=1-1}", "{=10/4}"], styles: [{ format_options: { zero: "empty" } }, { format: "number", format_options: { decimals: 3 } }] }] },
+        },
+      },
+    ]),
+  };
+  const cells = [...server.renderHtml(d, {}, { fragment: true }).matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m: RegExpMatchArray) => m[1].replace(/<[^>]+>/g, ""));
+  assert.deepEqual(cells, ["", "2.500"]);
+});

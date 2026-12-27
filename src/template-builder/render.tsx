@@ -1,7 +1,7 @@
 import type { TableEdit } from "./grid";
 import type { FormatOptions } from "./formats";
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
-import { evaluateFormula, formulaRefs } from "./formula";
+import { evaluateFormula, formulaFunctions, formulaRefs } from "./formula";
 import type { CmsComponentData, CmsPagePart, CmsPreviewUser, CmsValues } from "./types";
 import {
   describeGroup,
@@ -190,8 +190,12 @@ export function TokenText({
           if (error) return <span key={i}>#ERR</span>;
           // A total or difference of amounts prints as an amount (currency, two decimals) like the fields it adds up.
           const refs = formulaRefs(part.expr);
-          if (typeof value === "number" && refs.length && refs.every((k) => index[k]?.type === "amount") && !/\b(count|words|days_between|upper|convert)\(/.test(part.expr))
+          const fns = formulaFunctions(part.expr);
+          if (typeof value === "number" && refs.length && refs.every((k) => index[k]?.type === "amount") && !["count", "words", "days_between", "upper", "convert"].some((f) => fns.includes(f)))
             return <span key={i}>{formatValue(value, index[refs[0]], format, values, item, options)}</span>;
+          // A number with its own format or options (decimals, how zero prints) uses them; otherwise the plain default.
+          if (typeof value === "number" && ((format && format !== "auto") || (options && Object.keys(options).length)))
+            return <span key={i}>{formatValue(value, undefined, format && format !== "auto" ? format : "number", values, item, options)}</span>;
           return <span key={i}>{formatFormulaResult(value)}</span>;
         }
         if (mode === "names") return <Chip key={i} k={part.key} />;
