@@ -452,3 +452,18 @@ test("a QR code that is too long and a barcode with unsupported characters print
   assert.match(server.renderHtml(codeDesign("barcode"), { v: "AB-12" }, { fragment: true }), /<svg/);
   assert.match(server.renderHtml(codeDesign("qr"), { v: "hello" }, { fragment: true }), /<svg/);
 });
+
+const designOf = (content: unknown[], root: Record<string, unknown> = {}) => ({ root: { props: root }, content, zones: {} });
+
+test("the fields a design uses include a table's carry field and the required fields", opts, () => {
+  const used = server.variablesUsed(
+    designOf([{ type: "Table", props: { id: "t", carry_field: "charge.amount", grid: { rows: [{ cells: ["{charge.name}"] }] } } }], { required_keys: ["shipment.job_number"] })
+  );
+  assert.deepEqual(used, ["charge.amount", "charge.name", "shipment.job_number"]);
+});
+
+test("a conversion in any case or spacing asks for the company's rates and base currency", opts, () => {
+  const used: string[] = server.variablesUsed(designOf([{ type: "Text", props: { id: "x", text: '{=CONVERT (order.total, "USD", "INR")}' } }]));
+  assert.ok(used.includes("order.total"));
+  assert.ok(used.includes("company.exchange_rates") && used.includes("company.default_currency"), used.join(","));
+});

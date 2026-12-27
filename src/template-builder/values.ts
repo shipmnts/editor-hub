@@ -1,4 +1,4 @@
-import { amountInWordsIntl, evaluateFormula, formulaRefs, hasOwn } from "./formula";
+import { amountInWordsIntl, evaluateFormula, formulaFunctions, formulaRefs, hasOwn } from "./formula";
 import { applyCase, BASE_CURRENCY_KEY, convertAmount, convertUnit, DATE_STYLES, formatDate, formatNumber, joinList, RATES_KEY, ratesFrom, roundMoney, unitOf, zeroText, type DateStyle, type FormatOptions } from "./formats";
 import type { CmsComponentData, CmsDesignContent, CmsPrintOption, CmsValues, CmsVariable, CmsVariableGroup } from "./types";
 
@@ -343,7 +343,7 @@ function keysIn(value: unknown, into: Set<string>) {
     for (const m of value.matchAll(TOKEN)) {
       if (m[1].startsWith("=")) {
         formulaRefs(m[1].slice(1)).forEach((k) => into.add(k));
-        if (/\bconvert\(/.test(m[1])) [RATES_KEY, BASE_CURRENCY_KEY].forEach((x) => into.add(x));
+        if (formulaFunctions(m[1].slice(1)).includes("convert")) [RATES_KEY, BASE_CURRENCY_KEY].forEach((x) => into.add(x));
       }
       else into.add(m[1]);
     }
@@ -355,7 +355,7 @@ function keysIn(value: unknown, into: Set<string>) {
       if (k === "covered_text") return;
       // Converting a currency reads the company's rates and base currency.
       if (k === "convert" && v && typeof v === "object") [RATES_KEY, BASE_CURRENCY_KEY].forEach((x) => into.add(x));
-      if (["key", "value_key", "text_key", "repeat_list", "image_key", "logo_key", "sub_list", "stops_list", "sort_by", "group_by", "to_key", "unit_to_key"].includes(k) && typeof v === "string" && v) into.add(v);
+      if (["key", "value_key", "text_key", "repeat_list", "image_key", "logo_key", "sub_list", "stops_list", "sort_by", "group_by", "to_key", "unit_to_key", "carry_field"].includes(k) && typeof v === "string" && v) into.add(v);
       else keysIn(v, into);
     });
   }
@@ -372,6 +372,9 @@ export function variablesUsed(content: CmsDesignContent): string[] {
   const add = (c: CmsComponentData) => componentVariables(c).forEach((k) => keys.add(k));
   content.content.forEach(add);
   Object.values(content.zones || {}).forEach((zone) => zone.forEach(add));
+  // Required fields are checked before printing even when no block prints them.
+  const required = (content.root?.props as { required_keys?: unknown } | undefined)?.required_keys;
+  if (Array.isArray(required)) required.forEach((k) => typeof k === "string" && k && keys.add(k));
   return [...keys].filter((k) => !k.startsWith(OPTION_PREFIX)).sort();
 }
 
