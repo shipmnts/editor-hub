@@ -267,7 +267,9 @@ export function PagedView({
   };
   const pagesRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (plan && pagesRef.current && onReady) onReady(pagesRef.current);
+    // A plan made while pictures or fonts are still loading is not handed out: their loading plans the pages again,
+    // and this runs once more with that plan.
+    if (plan && pagesRef.current && onReady && measureSettled(pagesRef.current)) onReady(pagesRef.current);
   }, [plan, requestId]);
   const { width } = pageSize(root);
   return (
@@ -278,6 +280,14 @@ export function PagedView({
       {plan && <PlanPages content={content} root={root} plan={plan} />}
     </div>
   );
+}
+
+// True when the measuring box has no picture still loading and the page's fonts are loaded.
+export function measureSettled(el: HTMLElement): boolean {
+  const box = el.querySelector(".cms-measure");
+  if (box && Array.from(box.querySelectorAll("img")).some((img) => !img.complete)) return false;
+  const fonts = (el.ownerDocument as Document & { fonts?: FontFaceSet }).fonts;
+  return !fonts || fonts.status === "loaded";
 }
 
 // The pages of a plan: bands, "every page" blocks and the planned items of each page.

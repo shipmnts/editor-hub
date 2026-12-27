@@ -17,7 +17,7 @@
 import { createRoot } from "react-dom/client";
 import { CmsTemplatePreview } from "./CmsTemplatePreview";
 import { renderHtml } from "./server";
-import type { CmsPagePlan } from "./paginate";
+import { measureSettled, type CmsPagePlan } from "./paginate";
 import type { CmsAsset } from "./assets";
 import type { CmsDesign, CmsPagePart, CmsPreviewUser, CmsValues, CmsVariableGroup } from "./types";
 
@@ -66,12 +66,22 @@ function start(win: PrintWindow) {
   let plan: CmsPagePlan | null = null;
   let quiet: ReturnType<typeof setTimeout> | undefined;
   let finished = false;
-  const limit = setTimeout(() => !finished && fail(win, new Error(`The pages were not laid out within ${LIMIT_MS / 1000} s`)), LIMIT_MS);
+  // Covers the whole print, the fonts, pictures and Word file awaited after the last plan included.
+  const limit = setTimeout(
+    () => !win.cmsDone && fail(win, new Error(finished ? `The document was not finished within ${LIMIT_MS / 1000} s` : `The pages were not laid out within ${LIMIT_MS / 1000} s`)),
+    LIMIT_MS
+  );
 
   const finish = async () => {
     if (finished) return;
+    // A plan made before fonts or pictures loaded is not printed: their loading plans the pages again, and that plan
+    // starts a new quiet wait.
+    if (!measureSettled(holder)) {
+      clearTimeout(quiet);
+      quiet = setTimeout(finish, QUIET_MS);
+      return;
+    }
     finished = true;
-    clearTimeout(limit);
     try {
       if (doc.fonts?.ready) await doc.fonts.ready;
       root.unmount();
@@ -96,8 +106,11 @@ function start(win: PrintWindow) {
         pre.textContent = await win.cmsTemplateDocx(input.title || "Document");
         doc.body.appendChild(pre);
       }
+      if (win.cmsError) return;
+      clearTimeout(limit);
       win.cmsDone = true;
     } catch (e) {
+      clearTimeout(limit);
       fail(win, e);
     }
   };
