@@ -49,3 +49,15 @@ test("toolbar edits", () => {
 test("turning formatting on and off keeps the text", () => {
   for (const s of ["5 * 3 = 15", "- not a list", "a_b_c", "[draft]", "2. step"]) assert.equal(richToPlain(plainToRich(s)), s);
 });
+
+test("turning formatting on leaves field and formula tokens as they are", () => {
+  const plain = "Shipper {shipment.shipper_name} *{=qty*rate}* a_b";
+  const rich = plainToRich(plain);
+  assert.equal(rich, "Shipper {shipment.shipper_name} \\*{=qty*rate}\\* a\\_b");
+  assert.deepEqual(parseInline(rich), [{ text: "Shipper {shipment.shipper_name} *{=qty*rate}* a_b", marks: [] }]);
+  assert.equal(richToPlain(rich), plain);
+});
+
+test("a token escaped by an earlier version reads as the field it names", () => {
+  assert.deepEqual(parseInline("{shipment.shipper\\_name} {=qty\\*rate}"), [{ text: "{shipment.shipper_name} {=qty*rate}", marks: [] }]);
+});

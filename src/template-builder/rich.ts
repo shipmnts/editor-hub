@@ -65,7 +65,8 @@ export function parseInline(line: string): Inline[] {
     if (ch === "{") {
       const end = line.indexOf("}", i);
       if (end > 0) {
-        buf += line.slice(i, end + 1);
+        // Earlier versions escaped inside tokens ({shipment.shipper\_name}); a token never holds an escape.
+        buf += line.slice(i, end + 1).replace(/\\([*_\\])/g, "$1");
         i = end + 1;
         continue;
       }
@@ -198,10 +199,17 @@ export function richToPlain(text: string): string {
     .join("\n");
 }
 
-// Plain text made safe to read as markup (markers already in it stay as typed).
+// Plain text made safe to read as markup (markers already in it stay as typed). {field} and {=formula} tokens are
+// read as they are, so only the text around them is escaped.
 export function plainToRich(text: string): string {
   return (text || "")
     .split("\n")
-    .map((line) => line.replace(/([*_\\])/g, "\\$1").replace(/^(\[|- |• |\d+\. )/, "\\$1"))
+    .map((line) =>
+      line
+        .split(/(\{[^{}]*\})/)
+        .map((part, i) => (i % 2 ? part : part.replace(/([*_\\])/g, "\\$1")))
+        .join("")
+        .replace(/^(\[|- |• |\d+\. )/, "\\$1")
+    )
     .join("\n");
 }
