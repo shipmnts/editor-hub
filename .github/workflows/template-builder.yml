@@ -41,3 +41,9 @@ jobs:
         run: yarn add --dev --exact react@18.3.1 react-dom@18.3.1
       - name: Tests
         run: yarn test
+      # The committed dist/ must be what these sources build to (the manifest above only compares hashes the last build
+      # wrote). print-page.js bundles React, so the build uses the React 18.3.1 added above.
+      - name: dist/ rebuilds to the committed files
+        run: |
+          BUNDLED_REACT_DIR=node_modules yarn build
+          git diff --exit-code -- dist dist-manifest.json
