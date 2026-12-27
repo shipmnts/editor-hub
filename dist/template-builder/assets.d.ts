@@ -5,6 +5,7 @@ export type CmsAsset = {
     name: string;
     bytes: number;
 };
+export declare const assetMap: (assets?: CmsAsset[] | null) => Record<string, string>;
 export type CmsAssetSource = {
     list: () => Promise<CmsAsset[]>;
     upload: (file: File) => Promise<CmsAsset>;

@@ -1,5 +1,5 @@
 import { type CmsPagePlan } from "./paginate";
-import type { CmsAsset } from "./assets";
+import { type CmsAsset } from "./assets";
 import type { CmsDesign, CmsPagePart, CmsPreviewUser, CmsValues, CmsVariableGroup } from "./types";
 export type RenderHtmlOptions = {
     variables?: CmsVariableGroup[];

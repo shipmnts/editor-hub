@@ -6,7 +6,8 @@ import { BAND_TYPES, Bands, builderConfig, PinnedLayer, PINNED_TYPES, pageSize, 
 import { normalizeDesign } from "./grid";
 import { EMPTY_PARTS, RenderContext, type RenderState } from "./render";
 import { fromPagePlan, PlanPages, type CmsPagePlan } from "./paginate";
-import type { CmsAsset } from "./assets";
+import { assetMap, type CmsAsset } from "./assets";
+import { cleanDesign } from "./safe";
 import type { CmsComponentData, CmsDesign, CmsPagePart, CmsPreviewUser, CmsValues, CmsVariableGroup } from "./types";
 import { applyPrintOptions, buildIndex, optionDefaults, type Rules } from "./values";
 
@@ -45,7 +46,7 @@ export function migrateDesign(design: CmsDesign): CmsDesign {
 }
 
 export function renderHtml(design: CmsDesign, values: CmsValues, options: RenderHtmlOptions = {}): string {
-  const { content: data } = migrateDesign(design);
+  const data = cleanDesign(migrateDesign(design).content);
   const root = resolveRoot(data.root?.props as Partial<RootProps>);
   const content = (data.content || []) as CmsComponentData[];
   const index = buildIndex(options.variables ?? [], [], root.print_options);
@@ -59,8 +60,8 @@ export function renderHtml(design: CmsDesign, values: CmsValues, options: Render
     index,
     invalid: [],
     user: options.user,
-    parts: options.pageParts ?? EMPTY_PARTS,
-    assets: Object.fromEntries((options.assets ?? []).map((a) => [a.id, a.url])),
+    parts: options.pageParts ? cleanDesign(options.pageParts) : EMPTY_PARTS,
+    assets: assetMap(options.assets),
     content,
     page: { number: 1, total: 1 },
     printable_mm: width - root.margin_mm * 2,

@@ -4476,6 +4476,8 @@ function pageSize(root) {
 // An image address typed in a design or read from a record: only http(s) and data images load, anything else prints nothing.
 const SAFE_SRC = /^(https?:\/\/|data:image\/)/i;
 const safeSrc = (s) => (typeof s === "string" && SAFE_SRC.test(s.trim()) ? s.trim() : "");
+// id → picture link for rendering; a link that is not http(s) or a data: image is left out.
+const assetMap = (assets) => Object.fromEntries((assets ?? []).map((a) => [String(a?.id), safeSrc(a?.url)]).filter(([, url]) => url));
 const IMAGE_TYPES = (/* unused pure expression or super */ null && (["image/png", "image/jpeg", "image/svg+xml"]));
 const MAX_IMAGE_BYTES = (/* unused pure expression or super */ null && (2 * 1024 * 1024));
 // An error to show, or null when the file can be uploaded.
@@ -4503,6 +4505,59 @@ function assetsUsed(design) {
     };
     walk(design);
     return [...ids].sort();
+}
+
+;// ./src/template-builder/safe.ts
+// A design is JSON a user can edit, and many of its props end up in inline CSS. React writes a style value as it is,
+// so a colour such as "red;background:url(http://…)" would add a declaration that makes the browser fetch a URL. Every
+// design is cleaned here before it renders: colours must look like colours, sizes must be numbers, and the few words
+// that reach CSS must be ones the builder offers. Anything else is dropped, and the block falls back to its default.
+const SAFE_COLOR = /^(#[0-9a-f]{3,8}|[a-z]{3,30}|(?:rgb|hsl)a?\([\d\s.,%/]+\))$/i;
+const safeColor = (v) => {
+    if (typeof v !== "string")
+        return undefined;
+    const s = v.trim();
+    return SAFE_COLOR.test(s) ? s : undefined;
+};
+const NUMBER_KEY = /(_mm|_pt|_pct|_px)$|^(rotate|opacity)$/;
+const COLOR_KEY = /^(color|fill|accent)$|_(color|fill)$/;
+const WORDS = {
+    align: ["left", "center", "right", "justify"],
+    valign: ["top", "middle", "bottom"],
+    fit: ["contain", "cover", "fill"],
+    line: ["solid", "dashed", "dotted", "double"],
+    side: ["left", "right"],
+    position: ["top", "middle", "bottom"],
+};
+function cleanValue(key, value) {
+    if (value === null || value === undefined || value === "")
+        return { keep: true, value };
+    if (NUMBER_KEY.test(key) && typeof value !== "object") {
+        const n = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
+        return Number.isFinite(n) ? { keep: true, value: n } : { keep: false };
+    }
+    if (COLOR_KEY.test(key) && typeof value !== "object") {
+        const c = safeColor(value);
+        return c ? { keep: true, value: c } : { keep: false };
+    }
+    if (Object.prototype.hasOwnProperty.call(WORDS, key) && typeof value === "string") {
+        return WORDS[key].includes(value) ? { keep: true, value } : { keep: false };
+    }
+    return { keep: true, value: cleanDesign(value) };
+}
+// A copy of any part of a design (content, root props, page parts) with unsafe style values removed.
+function cleanDesign(node) {
+    if (Array.isArray(node))
+        return node.map((v) => cleanDesign(v));
+    if (!node || typeof node !== "object")
+        return node;
+    const out = {};
+    for (const [key, value] of Object.entries(node)) {
+        const cleaned = cleanValue(key, value);
+        if (cleaned.keep)
+            out[key] = cleaned.value;
+    }
+    return out;
 }
 
 ;// ./src/template-builder/rich.ts
@@ -6487,6 +6542,7 @@ function rowLike(p) {
 
 
 
+
 const COMPONENT_LABELS = {
     Header: "Header",
     Footer: "Footer",
@@ -6557,7 +6613,6 @@ const finite = (v, fallback, min, max) => {
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 const SAFE_FONT = /^[\w\s,'"-]{1,120}$/;
-const SAFE_COLOR = /^(#[0-9a-f]{3,8}|[a-z]{3,30}|(?:rgb|hsl)a?\([\d\s.,%/]+\))$/i;
 const has = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
 // The saved root is design JSON a user can edit, and its values reach CSS, so every one is checked here once.
 function resolveRoot(props) {
@@ -7548,6 +7603,8 @@ function PlanPages({ content, root, plan }) {
 
 
 
+
+
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 function defaultCss() {
     try {
@@ -7566,7 +7623,7 @@ function migrateDesign(design) {
     return { ...design, content: normalizeDesign(design.content) };
 }
 function renderHtml(design, values, options = {}) {
-    const { content: data } = migrateDesign(design);
+    const data = cleanDesign(migrateDesign(design).content);
     const root = resolveRoot(data.root?.props);
     const content = (data.content || []);
     const index = buildIndex(options.variables ?? [], [], root.print_options);
@@ -7580,8 +7637,8 @@ function renderHtml(design, values, options = {}) {
         index,
         invalid: [],
         user: options.user,
-        parts: options.pageParts ?? EMPTY_PARTS,
-        assets: Object.fromEntries((options.assets ?? []).map((a) => [a.id, a.url])),
+        parts: options.pageParts ? cleanDesign(options.pageParts) : EMPTY_PARTS,
+        assets: assetMap(options.assets),
         content,
         page: { number: 1, total: 1 },
         printable_mm: width - root.margin_mm * 2,

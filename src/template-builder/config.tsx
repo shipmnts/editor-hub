@@ -7,6 +7,7 @@ import { toPercents } from "./grid";
 import { layoutCanvasPages, SHEET_GAP_MM, type CanvasPages } from "./canvasPages";
 import { PAPER_MM, pageSize, type Paper } from "./paper";
 import { safeSrc } from "./assets";
+import { SAFE_COLOR } from "./safe";
 import type { Config } from "@puckeditor/core";
 import {
   BadgesBlock,
@@ -171,7 +172,6 @@ const finite = (v: unknown, fallback: number, min: number, max: number) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 const SAFE_FONT = /^[\w\s,'"-]{1,120}$/;
-const SAFE_COLOR = /^(#[0-9a-f]{3,8}|[a-z]{3,30}|(?:rgb|hsl)a?\([\d\s.,%/]+\))$/i;
 const has = (o: object, k: unknown) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
 
 // The saved root is design JSON a user can edit, and its values reach CSS, so every one is checked here once.

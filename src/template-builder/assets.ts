@@ -5,6 +5,10 @@ const SAFE_SRC = /^(https?:\/\/|data:image\/)/i;
 export const safeSrc = (s: unknown): string => (typeof s === "string" && SAFE_SRC.test(s.trim()) ? s.trim() : "");
 
 export type CmsAsset = { id: string; url: string; name: string; bytes: number };
+
+// id → picture link for rendering; a link that is not http(s) or a data: image is left out.
+export const assetMap = (assets?: CmsAsset[] | null): Record<string, string> =>
+  Object.fromEntries((assets ?? []).map((a) => [String(a?.id), safeSrc(a?.url)]).filter(([, url]) => url));
 export type CmsAssetSource = { list: () => Promise<CmsAsset[]>; upload: (file: File) => Promise<CmsAsset> };
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/svg+xml"];
