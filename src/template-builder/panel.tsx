@@ -75,6 +75,7 @@ function LabelRules({ p, set }: { p: FieldProps; set: Set }) {
         <div key={i} className="cms-values__item">
           <RuleGroupEditor
             value={{ match: "all", rules: [r.when] }}
+            max={1}
             onChange={(g) => set({ label_rules: rules.map((x, j) => (j === i ? { ...x, when: g.rules[0] ?? { key: "", op: "is" } } : x)) })}
           />
           <div className="cms-rule__line">
@@ -365,7 +366,7 @@ function BandContent({ p, set, kind }: { p: Props; set: Set; kind: "header" | "f
 function BadgesContent({ p, set }: { p: Props; set: Set }) {
   const { readOnly } = useFields();
   const { Button } = useUi();
-  const items: { label: string; when: { key: string; op: string; value?: string } }[] = p.items || [];
+  const items: { label: string; when?: { key: string; op: string; value?: string } }[] = p.items || [];
   return (
     <>
       <Row label="Badges" hint="Each badge prints only when its condition is met.">
@@ -381,14 +382,16 @@ function BadgesContent({ p, set }: { p: Props; set: Set }) {
                 )}
               </div>
               <RuleGroupEditor
-                value={{ match: "all", rules: b.when?.key ? [b.when as never] : [] }}
+                // A condition whose field is not chosen yet stays in the editor (it prints as always shown).
+                value={{ match: "all", rules: b.when ? [b.when as never] : [] }}
                 emptyText="Always shown"
-                onChange={(g) => set({ items: items.map((x, j) => (j === i ? { ...x, when: g.rules[0] ?? { key: "", op: "is_true" } } : x)) })}
+                max={1}
+                onChange={(g) => set({ items: items.map((x, j) => (j === i ? { ...x, when: g.rules[0] } : x)) })}
               />
             </div>
           ))}
           {!readOnly && (
-            <Button kind="link" size="small" onClick={() => set({ items: [...items, { label: "Badge", when: { key: "", op: "is_true" } }] })}>
+            <Button kind="link" size="small" onClick={() => set({ items: [...items, { label: "Badge" }] })}>
               + Add a badge
             </Button>
           )}

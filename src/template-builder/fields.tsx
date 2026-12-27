@@ -466,10 +466,10 @@ export function TextWithVariables({
     className: "cms-input",
     value: text,
     readOnly,
-    onChange: (e: { target: { value: string; selectionStart: number | null } }) => {
+    onChange: (e: { target: { value: string; selectionStart: number | null }; nativeEvent?: Event }) => {
       const next = e.target.value;
       const caret = e.target.selectionStart ?? next.length;
-      const brace = typedBrace(text, next, caret);
+      const brace = typedBrace(text, next, caret, (e.nativeEvent as InputEvent | undefined)?.inputType);
       if (brace !== null) setPopAt(brace);
       onChange(next);
     },
@@ -544,7 +544,20 @@ export function TextWithVariables({
   );
 }
 
-export function RuleGroupEditor({ value, onChange, listKey, emptyText = "Always – no condition" }: { value?: RuleGroup; onChange: (g: RuleGroup) => void; listKey?: string; emptyText?: string }) {
+// max: how many conditions the caller keeps (a badge or label rule keeps one).
+export function RuleGroupEditor({
+  value,
+  onChange,
+  listKey,
+  emptyText = "Always – no condition",
+  max,
+}: {
+  value?: RuleGroup;
+  onChange: (g: RuleGroup) => void;
+  listKey?: string;
+  emptyText?: string;
+  max?: number;
+}) {
   const { readOnly } = useFields();
   const { Button } = useUi();
   const group: RuleGroup = value || { match: "all", rules: [] };
@@ -580,7 +593,7 @@ export function RuleGroupEditor({ value, onChange, listKey, emptyText = "Always 
           </div>
         );
       })}
-      {!readOnly && (
+      {!readOnly && (max === undefined || group.rules.length < max) && (
         <Button kind="link" size="small" onClick={() => onChange({ ...group, rules: [...group.rules, { key: "", op: "is_not_empty" }] })}>
           + Add a condition
         </Button>
@@ -911,7 +924,8 @@ export function FormatEditor({
     onChange(format, Object.keys(next).length ? next : undefined);
   };
   const conv = o.convert;
-  const convMode = !conv ? "" : conv.to_key ? "field" : conv.to ?? "";
+  // to_key "" is the field mode before a field is chosen.
+  const convMode = !conv ? "" : conv.to_key !== undefined ? "field" : conv.to ?? "";
   return (
     <>
       <Row label="Format">
@@ -1315,7 +1329,7 @@ export function PrintOptionsEditor({
                   </Row>
                   <Row label="Default">
                     {o.multiline ? (
-                      <textarea className="cms-input" rows={3} value={String(o.default ?? "")} onChange={(e) => set(o.id, { default: e.target.value })} />
+                      <textarea className="cms-input" rows={3} readOnly={readOnly} value={String(o.default ?? "")} onChange={(e) => set(o.id, { default: e.target.value })} />
                     ) : (
                       <TextInput value={String(o.default ?? "")} onChange={(v) => set(o.id, { default: v })} />
                     )}

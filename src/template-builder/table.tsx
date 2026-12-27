@@ -594,7 +594,7 @@ export function CellTyping({ text, initial, multiline, listKey, onDone }: { text
         onChange={(e) => {
           const next = e.target.value;
           const caret = e.target.selectionStart ?? next.length;
-          const brace = typedBrace(draft, next, caret);
+          const brace = typedBrace(draft, next, caret, (e.nativeEvent as InputEvent).inputType);
           if (brace !== null) setPop({ at: brace, end: brace + 1, brace: true });
           setDraft(next);
         }}

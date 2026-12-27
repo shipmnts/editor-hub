@@ -26,3 +26,10 @@ test("typedBrace finds a typed { also when it replaced a selection", () => {
   assert.equal(typedBrace("", "{{", 2), null);
   assert.equal(typedBrace("ab", "a{", 2), 1);
 });
+
+test("deleting after an existing { is not typing one", () => {
+  assert.equal(typedBrace("{a", "{", 1), null);
+  assert.equal(typedBrace("{a", "{", 1, "deleteContentBackward"), null);
+  assert.equal(typedBrace("x{a", "x{", 2, "deleteContentForward"), null);
+  assert.equal(typedBrace("ab", "{", 1, "insertText"), 0, "typing { over a selection still counts");
+});

@@ -477,7 +477,7 @@ export function PinnedMarker({ label, rules, editing, usedKeys }: { label: strin
 
 export const align = (a?: Align): BlockStyle => (a ? { align: a } : {});
 
-export type BadgeItem = { label: string; when: Condition };
+export type BadgeItem = { label: string; when?: Condition };
 export type BadgesProps = Common & { items: BadgeItem[]; look: "pill" | "box" };
 
 export function BadgesBlock(p: BadgesProps & Editing) {

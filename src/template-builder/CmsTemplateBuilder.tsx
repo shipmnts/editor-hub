@@ -637,8 +637,9 @@ function PrintOptionsTab() {
   const root = usePuckState((s) => s.appState.data.root.props) as RootProps | undefined;
   const data = usePuckState((s) => s.appState.data);
   const dispatch = usePuckState((s) => s.dispatch);
+  const { readOnly } = useFields();
   const options = root?.print_options ?? [];
-  const setRoot = (patch: Partial<RootProps>) => dispatch({ type: "replaceRoot", root: { props: { ...rootDefaults(), ...root, ...patch } as Record<string, unknown> } });
+  const setRoot = (patch: Partial<RootProps>) => !readOnly && dispatch({ type: "replaceRoot", root: { props: { ...rootDefaults(), ...root, ...patch } as Record<string, unknown> } });
   return (
     <>
       <PrintOptionsEditor options={options} usage={(id) => optionUsage(data as unknown as CmsDesignContent, id).length} onChange={(print_options) => setRoot({ print_options })} />
@@ -679,9 +680,9 @@ function RequiredFieldsEditor({ keys, onChange }: { keys: string[]; onChange: (k
 
 function FieldsPanel({ readOnly, guides, onGuides }: { readOnly: boolean; guides: boolean; onGuides: (on: boolean) => void }) {
   const selected = usePuckState((s) => s.selectedItem);
-  const selector = usePuckState((s) => s.appState.ui.itemSelector);
   const root = usePuckState((s) => s.appState.data.root.props) as RootProps | undefined;
   const dispatch = usePuckState((s) => s.dispatch);
+  const getPuck = useGetPuck();
   const [tab, setTab] = useState<"content" | "style" | "rules">("content");
   const lastId = useRef<string | undefined>();
   if (selected?.props.id !== lastId.current) {
@@ -691,14 +692,15 @@ function FieldsPanel({ readOnly, guides, onGuides }: { readOnly: boolean; guides
   const fullRoot = { ...rootDefaults(), ...root } as RootProps;
   if (!selected) return <RootPanel root={fullRoot} guides={guides} onGuides={onGuides} set={(patch) => !readOnly && dispatch({ type: "replaceRoot", root: { props: { ...fullRoot, ...patch } } })} />;
   const props = selected.props as Record<string, any>;
+  // Patches the block's props as they are when the change lands (found by id), so a change that completes later,
+  // such as an upload, does not undo edits made meanwhile, and is dropped if the block is gone.
   const set = (patch: Record<string, unknown>) => {
-    if (readOnly || !selector) return;
-    dispatch({
-      type: "replace",
-      destinationIndex: selector.index,
-      destinationZone: selector.zone ?? ROOT_ZONE,
-      data: { ...selected, props: { ...props, ...patch, id: props.id } },
-    });
+    if (readOnly) return;
+    const { getItemById, getSelectorForId } = getPuck();
+    const item = getItemById(props.id);
+    const at = getSelectorForId(props.id);
+    if (!item || !at) return;
+    dispatch({ type: "replace", destinationIndex: at.index, destinationZone: at.zone ?? ROOT_ZONE, data: { ...item, props: { ...item.props, ...patch, id: props.id } } as never });
   };
   const content = CONTENT[selected.type];
   return (
@@ -982,7 +984,12 @@ function OptionInputs({
                 <span>{v ? "Yes" : "No"}</span>
               </label>
             )}
-            {o.type === "text" && <input className="cms-input" value={String(v ?? "")} onChange={(e) => set(o.id, e.target.value)} />}
+            {o.type === "text" &&
+              (o.multiline ? (
+                <textarea className="cms-input" rows={3} value={String(v ?? "")} onChange={(e) => set(o.id, e.target.value)} />
+              ) : (
+                <input className="cms-input" value={String(v ?? "")} onChange={(e) => set(o.id, e.target.value)} />
+              ))}
             {o.type === "select" && (
               <Select
                 value={String(v ?? "")}
@@ -1105,6 +1112,9 @@ export function CmsTemplateBuilder({
   const [sample, setSample] = useState<Sample>("names");
   const [userId, setUserId] = useState("");
   const [recordData, setRecordData] = useState<CmsValues>({});
+  // Which record recordData belongs to: another record's values never preview or print while one loads or fails.
+  const [recordState, setRecordState] = useState<{ sample: Sample; status: "loading" | "ready" | "error" } | null>(null);
+  const loadedSample = useRef<Sample | null>(null);
   const [chosen, setChosen] = useState<Record<string, unknown>>({});
   const [guides, setGuides] = useState(false);
   const [output, setOutput] = useState<{ purpose: "view" | "pdf" | "word"; win?: Window | null; data: CmsDesignContent; request: number } | null>(null);
@@ -1124,7 +1134,20 @@ export function CmsTemplateBuilder({
   useEffect(() => {
     if (sample === "names" || sample === "dummy" || !recordValues) return;
     let live = true;
-    recordValues(sample, used ? used.split("|") : [], optionValues).then((v) => live && setRecordData(v));
+    // Another record's values are dropped at once; the same record keeps its values while print options reload them.
+    if (loadedSample.current !== sample) {
+      loadedSample.current = sample;
+      setRecordData({});
+      setRecordState({ sample, status: "loading" });
+    }
+    recordValues(sample, used ? used.split("|") : [], optionValues).then(
+      (v) => {
+        if (!live) return;
+        setRecordData(v);
+        setRecordState({ sample, status: "ready" });
+      },
+      () => live && setRecordState({ sample, status: "error" })
+    );
     return () => {
       live = false;
     };
@@ -1163,8 +1186,10 @@ export function CmsTemplateBuilder({
   );
   const letterHead = String(printOptions.find((o) => o.type === "letter_head") ? optionValues[printOptions.find((o) => o.type === "letter_head")!.id] ?? "" : "");
   const landscape = printOptions.some((o) => o.type === "landscape" && !!optionValues[o.id]);
+  const pickerItems = (o: CmsPrintOption) => (((sample === "dummy" || sample === "names" ? dummy : recordData)[o.source || ""] as unknown[]) || []).length;
+  // A record picker saves [] for "all items", so a required one is missing only when the list has no items.
   const missingRequired = [
-    ...printOptions.filter((o) => o.required && isEmpty(optionValues[o.id])).map((o) => o.label),
+    ...printOptions.filter((o) => o.required && (o.type === "record_picker" ? !pickerItems(o) : isEmpty(optionValues[o.id]))).map((o) => o.label),
     ...(mode2 === "values" ? requiredKeys.filter((k) => isEmpty(values[k])).map((k) => index[k]?.label ?? k) : []),
   ];
   const previewState = useMemo<RenderState>(() => ({ ...renderState, mode: "values", values, guides: false, letterHead }), [renderState, values, letterHead]);
@@ -1184,12 +1209,19 @@ export function CmsTemplateBuilder({
     [onChange, index]
   );
 
+  const recordBlock =
+    sample !== "dummy" && sample !== "names" && recordValues && (recordState?.sample !== sample || recordState.status !== "ready")
+      ? recordState?.sample === sample && recordState.status === "error"
+        ? "The record's values could not be loaded"
+        : "Loading the record…"
+      : null;
+  const blocked = missingRequired.length > 0 || !!recordBlock;
   const startOutput = (purpose: "view" | "pdf" | "word") => {
-    if (purpose !== "view" && onTestRender) return onTestRender(purpose);
-    if (purpose !== "view" && missingRequired.length) {
+    if (purpose !== "view" && blocked) {
       setOutput((prev) => ({ purpose: "view", data, request: (prev?.request ?? 0) + 1 }));
       return;
     }
+    if (purpose !== "view" && onTestRender) return onTestRender(purpose);
     const win = purpose === "pdf" ? window.open("", "_blank") : undefined;
     setOutput((prev) => ({ purpose, win, data, request: (prev?.request ?? 0) + 1 }));
   };
@@ -1238,11 +1270,15 @@ export function CmsTemplateBuilder({
                     {user ? ` · as ${user.name}` : ""}
                   </span>
                   <span className="cms-tb-preview__actions">
-                    {missingRequired.length > 0 && <span className="cms-required">Fill {missingRequired.join(", ")} to print</span>}
-                    <Button disabled={missingRequired.length > 0} onClick={() => startOutput("pdf")}>
+                    {recordBlock ? (
+                      <span className="cms-required">{recordBlock}</span>
+                    ) : (
+                      missingRequired.length > 0 && <span className="cms-required">Fill {missingRequired.join(", ")} to print</span>
+                    )}
+                    <Button disabled={blocked} onClick={() => startOutput("pdf")}>
                       Test PDF
                     </Button>
-                    <Button disabled={missingRequired.length > 0} onClick={() => startOutput("word")}>
+                    <Button disabled={blocked} onClick={() => startOutput("word")}>
                       Test Word
                     </Button>
                     <Button onClick={() => setOutput(null)}>Close</Button>
