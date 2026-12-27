@@ -528,3 +528,22 @@ test("a table cell's number options apply to a formula's result", opts, () => {
   const cells = [...server.renderHtml(d, {}, { fragment: true }).matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m: RegExpMatchArray) => m[1].replace(/<[^>]+>/g, ""));
   assert.deepEqual(cells, ["", "2.500"]);
 });
+
+test("a collapsing spacer looks at the next block in its own column and at the block's permission; its style prints", opts, () => {
+  const spacer = (id: string, extra: Record<string, unknown> = {}) => ({ type: "Spacer", props: { ...server.componentDefaults("Spacer"), id, height_mm: 7, collapse_if_next_hidden: true, ...extra } });
+  const hiddenByRule = { type: "Text", props: { id: "h", text: "H", rules: { show_when: { match: "all", rules: [{ key: "order.number", op: "is_empty" }] } } } };
+  const needsRight = { type: "Text", props: { id: "r", text: "R", rules: { permission: "rates.view" } } };
+  const d = {
+    engine: "puck",
+    engine_version: "0.23.0",
+    content: designOf([
+      { type: "Columns2", props: { ...server.componentDefaults("Columns2"), id: "c", col1: [spacer("s1"), hiddenByRule], col2: [] } },
+      spacer("s2"),
+      needsRight,
+      spacer("s3", { collapse_if_next_hidden: false, style: { fill: "#eeeeee" } }),
+    ]),
+  };
+  const html: string = server.renderHtml(d, { "order.number": "SO-1" }, { fragment: true, user: { id: "u", name: "U", permissions: [] } });
+  assert.equal((html.match(/height:7mm/g) || []).length, 1, "only the spacer that does not collapse prints");
+  assert.match(html, /background:#eeeeee/);
+});

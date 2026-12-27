@@ -208,16 +208,37 @@ type PuckArgs = { puck: { isEditing: boolean } };
 const editing = (p: PuckArgs) => !!p.puck?.isEditing;
 
 // collapse_if_next_hidden: the space only prints when the block after it prints (no gap above a hidden section).
-export function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, editing: isEditing }: SpacerProps & { id?: string; editing: boolean }) {
-  const { mode, values, content = [] } = useRenderState();
+// The list of blocks holding the block with this id: the page's content, or a column / band slot inside a block.
+function siblingsOf(list: CmsComponentData[], id: string): CmsComponentData[] | null {
+  if (list.some((c) => c?.props?.id === id)) return list;
+  for (const c of list) {
+    for (const v of Object.values(c?.props ?? {})) {
+      if (!Array.isArray(v) || !v.some((x) => x && typeof x === "object" && "type" in x && "props" in x)) continue;
+      const found = siblingsOf(v as CmsComponentData[], id);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+export function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, style, editing: isEditing }: SpacerProps & { id?: string; editing: boolean }) {
+  const state = useRenderState();
+  const { mode, values, user, content = [] } = state;
   if (collapse_if_next_hidden && mode === "values" && !isEditing && id) {
-    const at = content.findIndex((c) => c.props.id === id);
-    const next = at >= 0 ? content[at + 1] : undefined;
-    const nextRules = (next?.props.rules || {}) as Rules;
-    if (next && nextRules.show_when && !evaluateGroup(nextRules.show_when, values)) return <></>;
+    const list = siblingsOf(content, id) ?? [];
+    const next = list[list.findIndex((c) => c.props.id === id) + 1];
+    if (next) {
+      // Hidden the same way Block hides it: its rule (unless its fallback text prints), its permission, or a field
+      // the user cannot see when it is set to hide.
+      const r = (next.props.rules || {}) as Rules;
+      const permissionOk = !r.permission || !user || user.permissions.includes(r.permission);
+      const ruleOk = !r.show_when || evaluateGroup(r.show_when, values);
+      const fieldHidden = r.if_cant_see === "hide" && componentVariables(next).some((k) => !canSee(state, k));
+      if (!permissionOk || fieldHidden || (!ruleOk && !r.otherwise)) return <></>;
+    }
   }
   return (
-    <Block rules={rules} editing={isEditing}>
+    <Block rules={rules} style={style} editing={isEditing}>
       <div style={{ height: `${height_mm}mm` }} />
     </Block>
   );
