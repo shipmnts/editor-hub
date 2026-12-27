@@ -22,18 +22,20 @@ const WORDS: Record<string, readonly string[]> = {
   position: ["top", "middle", "bottom"],
 };
 
+// These keys only ever hold a number, a colour or one word. React writes an array as its items joined, so
+// fill: ["url(…)"] would reach CSS as url(…): anything but the plain value is dropped.
 function cleanValue(key: string, value: unknown): { keep: boolean; value?: unknown } {
   if (value === null || value === undefined || value === "") return { keep: true, value };
-  if (NUMBER_KEY.test(key) && typeof value !== "object") {
+  if (NUMBER_KEY.test(key)) {
     const n = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
     return Number.isFinite(n) ? { keep: true, value: n } : { keep: false };
   }
-  if (COLOR_KEY.test(key) && typeof value !== "object") {
+  if (COLOR_KEY.test(key)) {
     const c = safeColor(value);
     return c ? { keep: true, value: c } : { keep: false };
   }
-  if (Object.prototype.hasOwnProperty.call(WORDS, key) && typeof value === "string") {
-    return WORDS[key].includes(value) ? { keep: true, value } : { keep: false };
+  if (Object.prototype.hasOwnProperty.call(WORDS, key)) {
+    return typeof value === "string" && WORDS[key].includes(value) ? { keep: true, value } : { keep: false };
   }
   return { keep: true, value: cleanDesign(value) };
 }

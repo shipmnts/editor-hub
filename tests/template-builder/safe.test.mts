@@ -35,6 +35,14 @@ test("a design keeps its own values and loses style values that could fetch or i
   assert.equal(design.content[0].props.style.color, "red;background:url(http://x)", "the saved design is not changed");
 });
 
+test("a list or object where a colour, size or word belongs is dropped, so it cannot reach CSS", () => {
+  const out = cleanDesign({
+    style: { fill: ["url(https://example.invalid/pixel)"], color: { a: "red" }, padding_mm: [2], align: ["left"], valign: "top" },
+    rotate: { deg: 5 },
+  }) as any;
+  assert.deepEqual(out, { style: { valign: "top" } });
+});
+
 test("asset links that are not http(s) or data: images are left out", () => {
   assert.deepEqual(
     assetMap([
