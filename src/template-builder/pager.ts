@@ -146,6 +146,9 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
     newPage();
     placeTable(b, letter, from);
   });
+  // The annexures were placed with middle-page room, but the final page prints the last-page bands: when they do not
+  // fit under the last annexure rows, the bands get a page of their own.
+  if (annexes.length && bands("last", designPage) - bands("middle", designPage) > left + 0.5) newPage();
   return { pages, bodyEnd };
 
   // Places a table, split between rows across pages. annexLetterOf: as an annexure (its own measured box);
@@ -161,7 +164,10 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
       ...(annexLetterOf ? { annex: { letter: annexLetterOf, role: "annex" as const, first } } : {}),
       ...(chunk !== undefined ? { chunk } : {}),
     });
-    const whole = (): PagerItem => (annexLetterOf || chunk !== undefined ? { index: b.index, slice: { ...WHOLE, ...annex(true) } } : { index: b.index });
+    // From startRow: an annexure whose first items print in place starts after them.
+    const whole = (): PagerItem =>
+      annexLetterOf || chunk !== undefined || startRow ? { index: b.index, slice: { ...WHOLE, from: startRow, ...annex(true) } } : { index: b.index };
+    const wholeHeight = full - rows.slice(0, startRow).reduce((s, r) => s + r.h, 0);
     if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1, designPage)))) {
       current().items.push(whole());
       left -= full;
@@ -170,7 +176,7 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
     if (!rows.length || t.keepTogether) {
       if (current().items.length) newPage();
       current().items.push(whole());
-      left -= full;
+      left -= wholeHeight;
       return;
     }
     const head = measured?.head ?? 0;

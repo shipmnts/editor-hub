@@ -124,3 +124,22 @@ test("pulling rows back for keep-rows never leaves a group heading last on a pag
   const t = { head: 0, rows: rows(8, 20, (i) => (i === 4 ? { group: true, item: false } : {})) };
   assert.deepEqual(shape(planPages(input([table("t", { keepRows: 3 })], 150), measures({}, { t }))), [["0:0-4"], ["0:4-8"]]);
 });
+
+test("last-page bands that do not fit under the last annexure rows get a page of their own", () => {
+  const t = { head: 0, rows: rows(1, 900) };
+  const blocks = [block("a"), table("t", { annexed: true })];
+  const heights = { a: 100, "t:note": 15, "bands-first": 0, "bands-middle": 0, "bands-last": 300 };
+  const plan = planPages(input(blocks), measures(heights, { t, "t:annex": t }));
+  assert.equal(plan.pages.length, 3, "document, annexure, then a page for the last-page bands");
+  assert.deepEqual(plan.pages[2].items, []);
+  const fits = planPages(input(blocks), measures({ ...heights, "bands-last": 50 }, { t, "t:annex": t }));
+  assert.equal(fits.pages.length, 2);
+});
+
+test("a kept-together annexure whose first items print in place starts after them", () => {
+  const t = { head: 10, rows: rows(6, 20) };
+  const blocks = [table("t", { annexed: true, keepFirst: true, maxItems: 4, keepTogether: true })];
+  const plan = planPages(input(blocks), measures({ "t:note": 15 }, { t, "t:annex": t }));
+  assert.deepEqual(plan.pages[0].items[0].slice && [plan.pages[0].items[0].slice.from, plan.pages[0].items[0].slice.to], [0, 4]);
+  assert.equal(plan.pages[1].items[0].slice?.from, 4);
+});
