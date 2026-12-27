@@ -280,7 +280,8 @@ function emptyBlocks(el: Element): Block[] {
   const borders = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
   const top = ruleParagraph(el, "Top", parseFloat(cs.marginTop) || 0);
   const bottom = ruleParagraph(el, "Bottom", 0, parseFloat(cs.marginBottom) || 0);
-  if (!top && !bottom) return height >= 1 ? [spacer(height)] : [];
+  // Without rules the space below the block goes into the spacer, as a paragraph carries it in its own spacing.
+  if (!top && !bottom) return height >= 1 ? [spacer(height + (parseFloat(cs.marginBottom) || 0))] : [];
   const inner = height - borders;
   return [top, inner >= 1 ? spacer(inner) : null, bottom].filter((b): b is Paragraph => !!b);
 }
@@ -471,11 +472,12 @@ async function blockOf(el: Element): Promise<Block[]> {
     const t = await flexRowOf(el);
     return withRules(el, t ? [t] : []);
   }
-  // A paragraph of its own carries its borders itself; a group of blocks gets its top / bottom border as a line.
-  const blocks = hasBlockChild(el) ? withRules(el, await blocksOf(el)) : await blocksOf(el);
-  // Keep the block's own spacing below it (2 mm between blocks on the page).
+  // A paragraph of its own carries its borders and the space below it itself; a group of blocks gets its top /
+  // bottom border as a line and the space below it (2 mm between blocks on the page) as a spacer.
+  const group = hasBlockChild(el);
+  const blocks = group ? withRules(el, await blocksOf(el)) : await blocksOf(el);
   const after = parseFloat(cs.marginBottom) || 0;
-  if (after && blocks.length) blocks.push(new Paragraph({ spacing: { before: 0, after: 0, line: Math.max(20, pxTwip(after)), lineRule: LineRuleType.EXACT }, children: [] }));
+  if (group && after && blocks.length) blocks.push(new Paragraph({ spacing: { before: 0, after: 0, line: Math.max(20, pxTwip(after)), lineRule: LineRuleType.EXACT }, children: [] }));
   return blocks;
 }
 
@@ -613,12 +615,15 @@ async function sectionOf(page: HTMLElement, root: PageSetup): Promise<ISectionOp
     properties: {
       type: SectionType.NEXT_PAGE,
       page: {
-        size: { width: mmTwip(width), height: mmTwip(height), orientation: width > height ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT },
+        // docx swaps width and height itself for a landscape page, so it gets the portrait sizes and the flag.
+        size: width > height ? { width: mmTwip(height), height: mmTwip(width), orientation: PageOrientation.LANDSCAPE } : { width: mmTwip(width), height: mmTwip(height), orientation: PageOrientation.PORTRAIT },
         margin: { top: mmTwip(margin), bottom: mmTwip(margin), left: mmTwip(margin), right: mmTwip(margin), header: mmTwip(margin / 2), footer: mmTwip(margin / 2) },
       },
     },
-    headers: header.length ? { default: new Header({ children: header }) } : undefined,
-    footers: footer.length ? { default: new Footer({ children: footer }) } : undefined,
+    // Every page is a section of its own, and in Word a section without a header or footer inherits the previous
+    // one's; an empty part (the smallest empty paragraph) stops that.
+    headers: { default: new Header({ children: header.length ? header : [spacer(0)] }) },
+    footers: { default: new Footer({ children: footer.length ? footer : [spacer(0)] }) },
     children: body.length ? body : [new Paragraph({ children: [] })],
   };
 }
