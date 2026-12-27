@@ -51,13 +51,13 @@ test("turning formatting on and off keeps the text", () => {
 });
 
 test("turning formatting on leaves field and formula tokens as they are", () => {
-  const plain = "Shipper {shipment.shipper_name} *{=qty*rate}* a_b";
+  const plain = "Contact {party.contact_name} *{=qty*rate}* a_b";
   const rich = plainToRich(plain);
-  assert.equal(rich, "Shipper {shipment.shipper_name} \\*{=qty*rate}\\* a\\_b");
-  assert.deepEqual(parseInline(rich), [{ text: "Shipper {shipment.shipper_name} *{=qty*rate}* a_b", marks: [] }]);
+  assert.equal(rich, "Contact {party.contact_name} \\*{=qty*rate}\\* a\\_b");
+  assert.deepEqual(parseInline(rich), [{ text: "Contact {party.contact_name} *{=qty*rate}* a_b", marks: [] }]);
   assert.equal(richToPlain(rich), plain);
 });
 
 test("a token escaped by an earlier version reads as the field it names", () => {
-  assert.deepEqual(parseInline("{shipment.shipper\\_name} {=qty\\*rate}"), [{ text: "{shipment.shipper_name} {=qty*rate}", marks: [] }]);
+  assert.deepEqual(parseInline("{party.contact\\_name} {=qty\\*rate}"), [{ text: "{party.contact_name} {=qty*rate}", marks: [] }]);
 });

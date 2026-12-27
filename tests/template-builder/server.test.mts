@@ -457,9 +457,9 @@ const designOf = (content: unknown[], root: Record<string, unknown> = {}) => ({ 
 
 test("the fields a design uses include a table's carry field and the required fields", opts, () => {
   const used = server.variablesUsed(
-    designOf([{ type: "Table", props: { id: "t", carry_field: "charge.amount", grid: { rows: [{ cells: ["{charge.name}"] }] } } }], { required_keys: ["shipment.job_number"] })
+    designOf([{ type: "Table", props: { id: "t", carry_field: "line.amount", grid: { rows: [{ cells: ["{line.name}"] }] } } }], { required_keys: ["order.number"] })
   );
-  assert.deepEqual(used, ["charge.amount", "charge.name", "shipment.job_number"]);
+  assert.deepEqual(used, ["line.amount", "line.name", "order.number"]);
 });
 
 test("a conversion in any case or spacing asks for the company's rates and base currency", opts, () => {
