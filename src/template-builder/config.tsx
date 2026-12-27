@@ -40,7 +40,7 @@ import {
   type TextProps,
   type WatermarkProps,
 } from "./blocks";
-import { CanvasContext, RenderContext, Block, Chip, TokenText, useRenderState, type BlockStyle, type CanvasApi } from "./render";
+import { CanvasContext, RenderContext, Block, canSee, Chip, TokenText, useRenderState, type BlockStyle, type CanvasApi } from "./render";
 import { CellTyping, TableBlock, tableDefaults, type TableProps } from "./table";
 import {
   COLUMN_SLOTS,
@@ -443,7 +443,7 @@ export function StaticBlock({ component }: { component: CmsComponentData }) {
 }
 
 export function PinnedLayer({ content, page, total }: { content: CmsComponentData[]; page: number; total: number }) {
-  const { mode, values } = useRenderState();
+  const { mode, values, user } = useRenderState();
   return (
     <>
       {content
@@ -451,6 +451,8 @@ export function PinnedLayer({ content, page, total }: { content: CmsComponentDat
         .filter((c) => {
           const rules = (c.props.rules || {}) as Rules;
           if (mode === "values" && !evaluateGroup(rules.show_when, values)) return false;
+          // Pinned items are drawn outside Block, so its permission check is made here.
+          if (mode !== "names" && rules.permission && user && !user.permissions.includes(rules.permission)) return false;
           const on = rules.print_on ?? "once";
           if (on === "first" || on === "once") return page === 1;
           if (on === "last") return page === total;
@@ -497,7 +499,7 @@ function LetterheadBlock(p: LetterheadProps & { editing: boolean; usedKeys: stri
       </Block>
     );
   const logoSrc =
-    p.logo === "url" ? safeSrc(p.logo_url) : p.logo === "upload" ? assets?.[p.logo_asset_id ?? ""] ?? "" : p.logo === "field" && mode === "values" ? safeSrc(values[p.logo_key]) : "";
+    p.logo === "url" ? safeSrc(p.logo_url) : p.logo === "upload" ? assets?.[p.logo_asset_id ?? ""] ?? "" : p.logo === "field" && mode === "values" && canSee(state, p.logo_key) ? safeSrc(values[p.logo_key]) : "";
   const logo =
     p.logo === "none" || (!logoSrc && mode === "values") ? null : logoSrc ? (
       <img className="cms-lh__logo" src={logoSrc} alt="" style={{ width: `${p.logo_mm}mm` }} />

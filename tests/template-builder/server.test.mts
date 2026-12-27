@@ -467,3 +467,43 @@ test("a conversion in any case or spacing asks for the company's rates and base 
   assert.ok(used.includes("order.total"));
   assert.ok(used.includes("company.exchange_rates") && used.includes("company.default_currency"), used.join(","));
 });
+
+test("restricted fields stay hidden in images, signatures, terms, lookups, group headings, totals and fallback text", opts, () => {
+  const vars = [
+    {
+      label: "Order",
+      variables: [
+        { key: "order.logo", label: "Logo", type: "image_url", permission: "rates.view" },
+        { key: "order.sign", label: "Sign", type: "image_url", permission: "rates.view" },
+        { key: "order.terms", label: "Terms", type: "text", permission: "rates.view" },
+        {
+          key: "order.items",
+          label: "Items",
+          type: "list",
+          fields: [
+            { key: "item.name", label: "Name", type: "text" },
+            { key: "item.cost", label: "Cost", type: "number", permission: "rates.view" },
+          ],
+        },
+      ],
+    },
+  ];
+  const withDefaults = (blocks: { type: string; props: Record<string, unknown> }[]) => blocks.map((b) => ({ type: b.type, props: { ...server.componentDefaults(b.type), ...b.props } }));
+  const d = designOf(withDefaults([
+    { type: "Image", props: { id: "i", source: "field", image_key: "order.logo", url: "", width_mm: 20 } },
+    { type: "Signature", props: { id: "s", label: "", above: "", below: "", space_mm: 10, image_key: "order.sign" } },
+    { type: "Terms", props: { id: "tm", heading: "", source: "field", text: "", text_key: "order.terms", numbered: false } },
+    { type: "Text", props: { id: "lk", text: '{=lookup(order.items, "item.name", "Bolts", "item.cost")}' } },
+    { type: "Text", props: { id: "fb", text: "x", rules: { permission: "rates.view", show_when: { match: "all", rules: [{ key: "item.name", op: "is_not_empty" }] }, otherwise: "FALLBACK" } } },
+    {
+      type: "Table",
+      props: { id: "t", format: "rows", header_rows: 0, repeat_list: "order.items", repeat_from: 0, repeat_to: 0, group_by: "item.cost", carry_field: "item.cost", grid: { columns: 1, rows: [{ cells: ["{item.name}"] }] }, only_where: { match: "all", rules: [] }, widths: "" },
+    },
+  ]));
+  const vals = { "order.logo": "data:image/png;base64,TOPLOGO", "order.sign": "data:image/png;base64,TOPSIGN", "order.terms": "TOPTERMS", "order.items": [{ "item.name": "Bolts", "item.cost": 4242 }] };
+  const html = (permissions: string[]) => server.renderHtml({ engine: "puck", engine_version: "0.23.0", content: d }, vals, { fragment: true, variables: vars, user: { id: "u", name: "U", permissions } });
+  const denied: string = html([]);
+  for (const secret of ["TOPLOGO", "TOPSIGN", "TOPTERMS", "4242", "4,242", "FALLBACK"]) assert.doesNotMatch(denied, new RegExp(secret), secret);
+  const allowed: string = html(["rates.view"]);
+  for (const shown of ["TOPLOGO", "TOPSIGN", "TOPTERMS", "4242"]) assert.match(allowed, new RegExp(shown), shown);
+});

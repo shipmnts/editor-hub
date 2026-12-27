@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactElement } from "react";
 import { cellFocus } from "./cellFocus";
 import type { CmsValues } from "./types";
-import { Block, CanvasContext, fontSizeCss, linesWithValues, TokenText, useRenderState, type Align, type BlockStyle, type RenderState, type Size } from "./render";
+import { Block, canSee, CanvasContext, fontSizeCss, linesWithValues, TokenText, useRenderState, type Align, type BlockStyle, type RenderState, type Size } from "./render";
 import { listValue } from "./formula";
 import { evaluateGroup, formatValue, isEmpty, lookup, splitTokens, type RuleGroup, type Rules, type ValueFormat } from "./values";
 import type { FormatOptions } from "./formats";
@@ -470,7 +470,7 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
     });
     groups.forEach((grp, gi) => {
       if (p.group_by) {
-        const text = p.group_heading ? p.group_heading : String(grp.value ?? "—");
+        const text = p.group_heading ? p.group_heading : !canSee(state, p.group_by) ? (p.rules?.if_cant_see === "blank" ? "" : "Ø") : String(grp.value ?? "—");
         body.push({ key: `g${gi}`, kind: "group", keepNext: true, cells: [{ text, item: grp.items[0], colSpan: p.grid.columns, rowSpan: 1, th: false }] });
       }
       grp.items.forEach((item, k) => body.push(...itemRows({ ...item, [ROW_NO]: grp.first + k + 1 }, grp.first + k)));
@@ -754,6 +754,7 @@ export function TableBlock(props: TableProps & { id: string; editing: boolean; u
   // The running total of the carry field over the rows before row n, formatted like the field.
   const carried = (n: number): string | null => {
     if (!p.carry_field || state.mode !== "values") return null;
+    if (!canSee(state, p.carry_field)) return p.rules?.if_cant_see === "blank" ? "" : "Ø";
     const sum = body.slice(0, n).reduce((acc, row) => acc + (row.carry ?? 0), 0);
     return formatValue(Math.round(sum * 100) / 100, state.index[p.carry_field], undefined, state.values) || "0";
   };

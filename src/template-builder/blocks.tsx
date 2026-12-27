@@ -2,7 +2,7 @@ import { parseRich, type Mark, type RichLine } from "./rich";
 import type { FormatOptions } from "./formats";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { Barcode, QrCode } from "./barcode";
-import { evaluateFormula, listValue } from "./formula";
+import { evaluateFormula, formulaRefs, listValue } from "./formula";
 import { safeSrc } from "./assets";
 import { Block, canSee, Chip, linesWithValues, listOf, TokenText, useRenderState, type Align, type BlockStyle, type RenderState } from "./render";
 import type { CmsValues } from "./types";
@@ -18,6 +18,7 @@ export function resolveText(text: string, state: RenderState, item?: CmsValues):
       if (part.kind === "text") return part.text;
       if (part.kind === "formula") {
         if (mode === "names") return `[= ${part.expr}]`;
+        if (formulaRefs(part.expr).some((k) => !canSee(state, k))) return "Ø";
         return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) }).value);
       }
       if (mode === "names") return `[${index[part.key]?.label ?? part.key}]`;
@@ -179,8 +180,9 @@ export type ImageProps = Common & {
 };
 
 export function ImageBlock(p: ImageProps & Editing) {
-  const { mode, values, assets } = useRenderState();
-  const src = p.source === "field" ? (mode === "values" ? safeSrc(values[p.image_key]) : "") : p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : safeSrc(p.url);
+  const state = useRenderState();
+  const { mode, values, assets } = state;
+  const src = p.source === "field" ? (mode === "values" && canSee(state, p.image_key) ? safeSrc(values[p.image_key]) : "") : p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : safeSrc(p.url);
   const box: CSSProperties = {
     width: `${p.width_mm}mm`,
     maxWidth: "100%",
@@ -211,8 +213,9 @@ export function ImageBlock(p: ImageProps & Editing) {
 export type SignatureProps = Common & { label: string; above: string; below: string; space_mm: number; image_key: string };
 
 export function SignatureBlock(p: SignatureProps & Editing) {
-  const { mode, values } = useRenderState();
-  const img = p.image_key && mode === "values" ? safeSrc(values[p.image_key]) : "";
+  const state = useRenderState();
+  const { mode, values } = state;
+  const img = p.image_key && mode === "values" && canSee(state, p.image_key) ? safeSrc(values[p.image_key]) : "";
   return (
     <Block rules={p.rules} style={{ align: "right", ...p.style }} editing={p.editing} usedKeys={p.usedKeys}>
       <div className="cms-signature">
@@ -294,10 +297,12 @@ export type TermsProps = Common & {
 };
 
 export function TermsBlock(p: TermsProps & Editing) {
-  const { mode, values } = useRenderState();
+  const state = useRenderState();
+  const { mode, values } = state;
   let items: string[];
   if (p.source === "text") items = (p.text || "").split("\n").filter((l) => l.trim());
   else if (p.source === "clauses" || mode === "names") items = [];
+  else if (!canSee(state, p.text_key)) items = p.rules?.if_cant_see === "blank" ? [] : ["Ø"];
   else items = String(values[p.text_key] ?? "").split("\n").filter((l) => l.trim());
   const line = (t: string) => (p.source === "text" ? <TokenText text={t} /> : t);
   return (

@@ -254,7 +254,8 @@ export function Block({
   const printOn = rules?.print_on && rules.print_on !== "once" ? PRINT_ON.find((p) => p.value === rules.print_on)?.label : null;
 
   if (!visible && !editing) {
-    if (!ruleOk && rules?.otherwise) return <div className={`cms-block ${className}`}>{rules.otherwise}</div>;
+    // The fallback text is part of the block: a user without the block's permission sees neither.
+    if (!ruleOk && permissionOk && rules?.otherwise) return <div className={`cms-block ${className}`}>{rules.otherwise}</div>;
     return null;
   }
   const cls = ["cms-block", className, !visible ? "cms-block--hidden" : "", usesInvalid ? "cms-block--invalid" : ""].filter(Boolean).join(" ");
