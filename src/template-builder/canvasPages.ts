@@ -115,6 +115,8 @@ export function layoutCanvasPages(input: CanvasPagesInput): CanvasPages {
     const type = types[id];
     if (isBand(el)) {
       if (type === "Footer") footerSheets.add(pageNo);
+      // Page 1's header sits in the flow, so it takes its room on the first sheet (capacity() leaves it out there).
+      if (type === "Header" && pageNo === 0) left -= heights[i];
       return;
     }
     const h = heights[i];
