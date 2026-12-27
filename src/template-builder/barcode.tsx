@@ -1,5 +1,8 @@
 import qrcode from "qrcode-generator";
 
+// The default encoder keeps only the low byte of each character ("汉" became "I"); UTF-8 leaves ASCII unchanged.
+qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+
 // Code 128 (set B) bar widths for values 0–106; 106 is the stop pattern.
 const CODE128 = (
   "212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 " +

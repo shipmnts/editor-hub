@@ -436,12 +436,15 @@ export function optionUsage(content: CmsDesignContent, optionId: string): string
 export function applyPrintOptions(base: CmsValues, options: CmsPrintOption[], chosen: Record<string, unknown>): CmsValues {
   const values: CmsValues = { ...base };
   Object.entries(chosen).forEach(([id, v]) => (values[`${OPTION_PREFIX}${id}`] = v));
+  // Picks are positions in the record's own list; several pickers on one list keep the items each of them picked.
+  const picks: Record<string, number[][]> = {};
   options.forEach((o) => {
     const v = chosen[o.id] ?? o.default;
     values[`${OPTION_PREFIX}${o.id}`] = v;
-    if (o.type === "record_picker" && o.source && Array.isArray(v) && v.length && Array.isArray(values[o.source])) {
-      values[o.source] = (values[o.source] as CmsValues[]).filter((_, i) => (v as number[]).includes(i));
-    }
+    if (o.type === "record_picker" && o.source && Array.isArray(v) && v.length && Array.isArray(base[o.source])) (picks[o.source] ??= []).push(v as number[]);
+  });
+  Object.entries(picks).forEach(([source, sets]) => {
+    values[source] = (base[source] as CmsValues[]).filter((_, i) => sets.every((set) => set.includes(i)));
   });
   return values;
 }

@@ -547,3 +547,19 @@ test("a collapsing spacer looks at the next block in its own column and at the b
   assert.equal((html.match(/height:7mm/g) || []).length, 1, "only the spacer that does not collapse prints");
   assert.match(html, /background:#eeeeee/);
 });
+
+test("two record pickers on one list keep the items both picked, by position in the record's list", opts, () => {
+  const options = [
+    { id: "a", type: "record_picker", label: "A", source: "order.items" },
+    { id: "b", type: "record_picker", label: "B", source: "order.items" },
+  ];
+  const out = server.applyPrintOptions({ "order.items": ["A", "B", "C"] }, options, { a: [1, 2], b: [1] });
+  assert.deepEqual(out["order.items"], ["B"]);
+});
+
+test("only {page} and {pages} become page-number fields", opts, () => {
+  const d = { engine: "puck", engine_version: "0.23.0", content: designOf([{ type: "PageNo", props: { ...server.componentDefaults("PageNo"), id: "pn", text: "constructor {page}" } }]) };
+  const html: string = server.renderHtml(d, {}, { fragment: true });
+  assert.equal((html.match(/data-cms-field=/g) || []).length, 1);
+  assert.match(html.replace(/<[^>]+>/g, ""), /constructor 1/);
+});

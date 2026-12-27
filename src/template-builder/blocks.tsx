@@ -345,7 +345,7 @@ export function PageNoBlock(p: PageNoProps & Editing) {
   return (
     <Block rules={p.rules} style={p.style} editing={p.editing} usedKeys={p.usedKeys}>
       {parts.map((part, i) =>
-        part in numbers ? (
+        part === "{page}" || part === "{pages}" ? (
           <span key={i} data-cms-field={offset ? undefined : part === "{page}" ? "page" : "pages"}>
             {numbers[part]}
           </span>
