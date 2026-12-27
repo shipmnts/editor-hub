@@ -68,7 +68,7 @@ export const columnsDefaults = (layout: ColumnsLayout): ColumnsProps => ({
 // "28, 72" → [28, 72]; null unless 1–6 positive numbers.
 export function parseWidths(text: string): number[] | null {
   const parts = (text || "").split(/[,/]/).map((t) => Number(t.trim()));
-  return parts.length >= 1 && parts.length <= MAX_COLUMNS && parts.every((w) => w > 0) ? parts : null;
+  return parts.length >= 1 && parts.length <= MAX_COLUMNS && parts.every((w) => Number.isFinite(w) && w > 0) ? parts : null;
 }
 
 // The columns' widths in %, from the preset or the custom widths (an invalid custom value falls back to 2 equal).

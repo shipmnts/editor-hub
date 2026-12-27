@@ -3,6 +3,7 @@ import { PagesPicker } from "./pagesUi";
 import { columnFocus } from "./cellFocus";
 import { letterheadDefaults, PINNED_TYPES, type LetterheadLine, type RootProps } from "./config";
 import { plainToRich, richToPlain } from "./rich";
+import { shiftWidths } from "./grid";
 import { AssetPicker, FormatEditor, NumberInput, PxRange, Row, RuleGroupEditor, RulesEditor, Seg, Select, TableGridEditor, TextInput, TextSizeRange, TextWithVariables, toPx, Toggle, useFields, VariableSelect } from "./fields";
 import type { BlockStyle } from "./render";
 import { annexureDefaults, TABLE_FORMATS, type TableProps } from "./table";
@@ -203,7 +204,9 @@ function TableContent({ p, set }: { p: TableProps; set: Set }) {
         <TableGridEditor
           grid={p.grid}
           tableId={(p as TableProps & { id?: string }).id}
-          onChange={(grid, rowIndexes) => set({ grid, ...rowIndexes })}
+          onChange={(grid, rowIndexes, column) =>
+            set({ grid, ...rowIndexes, ...(column && p.widths ? { widths: shiftWidths(p.widths, Math.max(1, p.grid.columns), column.at, column.delta) } : {}) })
+          }
           headerRows={p.header_rows}
           repeatList={repeating ? p.repeat_list : ""}
           repeatFrom={p.repeat_from}

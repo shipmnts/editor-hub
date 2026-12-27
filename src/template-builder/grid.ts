@@ -92,20 +92,32 @@ export function deleteColumn(rows: Cells, at: number): Cells {
   return rows.map((row) => {
     let spans = row.spans ? [...row.spans] : undefined;
     let cells = [...row.cells];
+    const styles = row.styles ? [...row.styles] : undefined;
     if (spans) {
       const s = spanCells(row, row.cells.length).find((x) => x.c <= at && at < x.c + x.span);
       if (s && s.span > 1) {
-        // The span loses one column; if its first column goes, the next column takes over its text.
+        // The span loses one column; if its first column goes, the next column takes over its text and style.
         if (s.c === at) {
           spans[at + 1] = s.span - 1;
           cells[at + 1] = cells[at];
+          if (styles) styles[at + 1] = styles[at];
         } else spans[s.c] = s.span - 1;
       }
       spans = spans.filter((_, j) => j !== at);
     }
     cells = cells.filter((_, j) => j !== at);
-    return withSpans({ ...row, cells, ...(row.styles ? { styles: row.styles.filter((_, j) => j !== at) } : {}) }, spans && cleanSpans(spans));
+    return withSpans({ ...row, cells, ...(styles ? { styles: styles.filter((_, j) => j !== at) } : {}) }, spans && cleanSpans(spans));
   });
+}
+
+// Relative widths ("20,30,50") move with an added or removed column; a new column gets the average share. Widths
+// that do not match the column count are left as they are (they are not used).
+export function shiftWidths(widths: string | undefined, columns: number, at: number, delta: 1 | -1): string | undefined {
+  const parts = (widths || "").split(",").map((w) => Number(w.trim()));
+  if (!widths || parts.length !== columns || !parts.every((w) => Number.isFinite(w) && w > 0)) return widths;
+  if (delta === -1) return parts.filter((_, j) => j !== at).join(",");
+  const avg = Math.round((parts.reduce((a, b) => a + b, 0) / parts.length) * 100) / 100;
+  return [...parts.slice(0, at), avg, ...parts.slice(at)].join(",");
 }
 
 // Column settings move with an added or removed column.
@@ -276,12 +288,12 @@ export type TableEdit =
   | { kind: "height"; r: number; mm: number }
   // Row r repeats for each item of a list (an empty list stops repeating).
   | { kind: "repeat"; r: number; list: string };
-type EditableTable = GridRowIndexes & { grid: TableGrid; format?: string };
+type EditableTable = GridRowIndexes & { grid: TableGrid; format?: string; widths?: string };
 
 const ALIGN_NEXT: Record<string, "center" | "right" | undefined> = { left: "center", center: "right", right: undefined };
 
 // The props to change, or null when the edit cannot be made (e.g. removing the last row).
-export function applyTableEdit(p: EditableTable, e: TableEdit): (Partial<GridRowIndexes> & { grid: TableGrid; repeat_list?: string; format?: string }) | null {
+export function applyTableEdit(p: EditableTable, e: TableEdit): (Partial<GridRowIndexes> & { grid: TableGrid; repeat_list?: string; format?: string; widths?: string }) | null {
   const columns = Math.max(1, p.grid.columns);
   const rows = p.grid.rows.map((row) => ({ ...row, cells: Array.from({ length: columns }, (_, c) => row.cells[c] ?? "") }));
   const ix: GridRowIndexes = {
@@ -292,15 +304,16 @@ export function applyTableEdit(p: EditableTable, e: TableEdit): (Partial<GridRow
     ...(p.group_total_row !== undefined ? { group_total_row: p.group_total_row } : {}),
   };
   const grid = (next: Partial<TableGrid>) => ({ ...p.grid, rows, ...next });
+  const widthsAfter = (at: number, delta: 1 | -1) => (p.widths ? { widths: shiftWidths(p.widths, columns, at, delta) } : {});
   switch (e.kind) {
     case "addRow":
       return { grid: grid({ rows: insertRow(rows, columns, e.at) }), ...shiftRowIndexes(ix, e.at, 1) };
     case "removeRow":
       return rows.length > 1 ? { grid: grid({ rows: deleteRow(rows, e.at) }), ...shiftRowIndexes(ix, e.at, -1) } : null;
     case "addCol":
-      return { grid: grid({ columns: columns + 1, rows: insertColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, 1) }) };
+      return { grid: grid({ columns: columns + 1, rows: insertColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, 1) }), ...widthsAfter(e.at, 1) };
     case "removeCol":
-      return columns > 1 ? { grid: grid({ columns: columns - 1, rows: deleteColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, -1) }) } : null;
+      return columns > 1 ? { grid: grid({ columns: columns - 1, rows: deleteColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, -1) }), ...widthsAfter(e.at, -1) } : null;
     case "bold":
     case "align": {
       const old = (rows[e.r]?.styles?.[e.c] ?? {}) as CellStyle;
@@ -375,14 +388,14 @@ export function wideChunks(p: Pick<TableProps, "wide" | "format" | "grid">, visi
   if (visible.reduce((s, c) => s + mm(c), 0) <= printable && visible.length <= maxCols) return [visible];
   const repeat = visible.slice(0, Math.max(0, Math.min(p.wide.repeat_columns ?? 1, visible.length - 1)));
   const repeatMm = repeat.reduce((s, c) => s + mm(c), 0);
-  // Repeating is dropped when the repeated columns leave no room.
-  const keep = repeatMm < printable * 0.6 ? repeat : [];
+  // Repeating is dropped when the repeated columns leave no room. "Show at most N columns" caps each part with the
+  // repeated columns included, so they leave room for at least one other.
+  const keep = (repeatMm < printable * 0.6 ? repeat : []).slice(0, Number.isFinite(maxCols) ? Math.max(0, maxCols - 1) : undefined);
   const room = printable - keep.reduce((s, c) => s + mm(c), 0);
   const rest = visible.filter((c) => !keep.includes(c));
   const chunks: number[][] = [];
   let cur: number[] = [];
   let used = 0;
-  // "Show at most N columns" caps each part (the repeated columns included).
   const perPart = Math.max(1, maxCols - keep.length);
   rest.forEach((c) => {
     if (cur.length && (used + mm(c) > room || cur.length >= perPart)) {

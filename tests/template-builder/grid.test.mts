@@ -10,6 +10,7 @@ import {
   boxesToColumns,
   cellPreview,
   deleteColumn,
+  shiftWidths,
   deleteRow,
   fixedLayout,
   insertColumn,
@@ -226,4 +227,25 @@ test("expandColumns drops a repeating column whose list is empty, and does nothi
   assert.equal(out.grid.columns, 1);
   assert.deepEqual(out.grid.rows[0].cells, ["A"]);
   assert.equal(expandColumns({ columns: 1, rows: [{ cells: ["x"] }] } as never, "", () => []), null);
+});
+
+test("deleting a merged cell's first column moves its text and style to the next column", () => {
+  const [row] = deleteColumn([{ cells: ["Title", "", "x"], spans: [2, 0, 1], styles: [{ bold: true }, null, null] }] as never, 0) as any;
+  assert.deepEqual(row.cells, ["Title", "x"]);
+  assert.deepEqual(row.styles, [{ bold: true }, null]);
+});
+
+test("relative widths move with an added or removed column", () => {
+  assert.equal(shiftWidths("20,30,50", 3, 1, -1), "20,50");
+  assert.equal(shiftWidths("20,30,50", 3, 1, 1), "20,33.33,30,50");
+  assert.equal(shiftWidths("20,30", 3, 1, -1), "20,30", "widths that do not match the columns are left alone");
+  const edit = applyTableEdit({ header_rows: 0, repeat_from: 0, repeat_to: 0, widths: "20,30,50", grid: { columns: 3, rows: [{ cells: ["a", "b", "c"] }] } } as never, { kind: "removeCol", at: 1 } as never);
+  assert.equal(edit?.widths, "20,50");
+});
+
+test("with a column cap, the repeated columns leave room for one other in each part", () => {
+  const p = { wide: { when_too_wide: "split", repeat_columns: 1, max_columns: 1 }, grid: { columns: 3, rows: [] } } as never;
+  assert.deepEqual(wideChunks(p, [0, 1, 2], 186), [[0], [1], [2]]);
+  const p2 = { wide: { when_too_wide: "split", repeat_columns: 1, max_columns: 2 }, grid: { columns: 3, rows: [] } } as never;
+  assert.deepEqual(wideChunks(p2, [0, 1, 2], 186), [[0, 1], [0, 2]]);
 });

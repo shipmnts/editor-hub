@@ -644,7 +644,8 @@ export function TableGridEditor({
   // Keeps the focused cell in step with a click on the table on the canvas.
   tableId?: string;
   // Adding or removing a row also moves the header, repeat and sub-row settings that point at rows.
-  onChange: (g: TableGrid, rowIndexes?: GridRowIndexes) => void;
+  // column: the column added or removed, so the table's relative widths can move with it.
+  onChange: (g: TableGrid, rowIndexes?: GridRowIndexes, column?: { at: number; delta: 1 | -1 }) => void;
   headerRows: number;
   repeatList: string;
   repeatFrom: number;
@@ -677,7 +678,8 @@ export function TableGridEditor({
       ? { r1: Math.min(anchor.r, focus.r), r2: Math.max(anchor.r, focus.r), c1: Math.min(anchor.c, focus.c), c2: Math.max(anchor.c, focus.c) }
       : null;
   const inRange = (r: number, c: number) => !!range && r >= range.r1 && r <= range.r2 && c >= range.c1 && c <= range.c2;
-  const commit = (next: Partial<TableGrid>, rowIndexes?: GridRowIndexes) => onChange({ columns, rows, ...(cols ? { cols } : {}), ...next }, rowIndexes);
+  const commit = (next: Partial<TableGrid>, rowIndexes?: GridRowIndexes, column?: { at: number; delta: 1 | -1 }) =>
+    onChange({ columns, rows, ...(cols ? { cols } : {}), ...next }, rowIndexes, column);
   const setCell = (r: number, c: number, text: string) => commit({ rows: rows.map((row, i) => (i === r ? { ...row, cells: row.cells.map((t, j) => (j === c ? text : t)) } : row)) });
   const rowList = (r: number) => (repeatList && r >= repeatFrom && r <= repeatTo ? repeatList : undefined);
 
@@ -690,8 +692,9 @@ export function TableGridEditor({
   };
   const addRow = (at: number) => commit({ rows: insertRow(rows, columns, at) }, shiftRowIndexes(ix, at, 1));
   const removeRow = (at: number) => rows.length > 1 && commit({ rows: deleteRow(rows, at) }, shiftRowIndexes(ix, at, -1));
-  const addCol = (at: number) => commit({ columns: columns + 1, rows: insertColumn(rows, at), cols: shiftColumns(cols, at, 1) });
-  const removeCol = (at: number) => columns > 1 && commit({ columns: columns - 1, rows: deleteColumn(rows, at), cols: shiftColumns(cols, at, -1) });
+  const addCol = (at: number) => commit({ columns: columns + 1, rows: insertColumn(rows, at), cols: shiftColumns(cols, at, 1) }, undefined, { at, delta: 1 });
+  const removeCol = (at: number) =>
+    columns > 1 && commit({ columns: columns - 1, rows: deleteColumn(rows, at), cols: shiftColumns(cols, at, -1) }, undefined, { at, delta: -1 });
   const paste = (r0: number, c0: number, text: string) => {
     const lines = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
     if (lines.length < 2 && lines[0].length < 2) return false;

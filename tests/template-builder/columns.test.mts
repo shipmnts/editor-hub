@@ -96,3 +96,8 @@ test("uploaded images used by a design, at any depth, each once", async () => {
   assert.match(checkImageFile({ type: "image/gif", size: 1000 })!, /PNG, JPG or SVG/);
   assert.match(checkImageFile({ type: "image/png", size: 3 * 1024 * 1024 })!, /limit is 2 MB/);
 });
+
+test("custom widths must be finite", () => {
+  assert.equal(parseWidths("Infinity,1"), null);
+  assert.equal(parseWidths("1e400,1"), null);
+});

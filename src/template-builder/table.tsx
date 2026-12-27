@@ -650,12 +650,13 @@ export function TableBlock(props: TableProps & { id: string; editing: boolean; u
   const focus = useSyncExternalStore(cellFocus.subscribe, cellFocus.get, cellFocus.get);
   const tableRef = useRef<HTMLTableElement>(null);
   useEffect(() => (live && tableRef.current ? canvas!.attach(tableRef.current) : undefined), [live, canvas]);
-  const [typing, setTyping] = useState<{ r: number; c: number } | null>(null);
+  // rk: the rendered row's key, so a template row repeated for each item opens one editor, not one per item.
+  const [typing, setTyping] = useState<{ r: number; c: number; rk?: string } | null>(null);
   const cellAt = (target: EventTarget | null) => {
     const td = (target as HTMLElement | null)?.closest?.("[data-cell]") as HTMLElement | null;
     if (!td) return null;
     const [r, c] = (td.dataset.cell || "").split(":").map(Number);
-    return { r, c };
+    return { r, c, rk: td.dataset.rk };
   };
   const onCellDoubleClick = (e: { target: EventTarget | null }) => {
     const at = cellAt(e.target);
@@ -728,15 +729,17 @@ export function TableBlock(props: TableProps & { id: string; editing: boolean; u
         rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
         style={Object.keys(css).length ? css : undefined}
         data-cell={live && row.src !== undefined && c.edit !== undefined ? `${row.src}:${c.edit}` : undefined}
+        data-rk={live && row.src !== undefined && c.edit !== undefined ? row.key : undefined}
         className={live && focus?.tableId === p.id && focus.r === row.src && focus.c === c.edit ? "cms-cell--focus" : undefined}
       >
         {row.repeat && i === 0 && <span className="cms-table__marker">{row.repeat}</span>}
         {state.mode !== "values" && row.key === "h0" && c.col !== undefined && p.grid.cols?.[c.col]?.repeat_list && (
           <span className="cms-table__marker">↻ Column for each {state.index[p.grid.cols[c.col]!.repeat_list!]?.label ?? p.grid.cols[c.col]!.repeat_list}</span>
         )}
-        {live && typing && typing.r === row.src && typing.c === c.edit && c.col === (p._col ? p._col.src.indexOf(c.edit) : c.edit) ? (
+        {live && typing && typing.r === row.src && typing.c === c.edit && (!typing.rk || typing.rk === row.key) && c.col === (p._col ? p._col.src.indexOf(c.edit) : c.edit) ? (
           <CellTyping
-            text={p.grid.rows[typing.r]?.cells[typing.c] ?? ""}
+            // The saved cell's text: p.grid has the repeated columns expanded, so its indexes are not the saved ones.
+            text={props.grid.rows[typing.r]?.cells[typing.c] ?? ""}
             listKey={(p.repeat_list && typing.r >= p.repeat_from && typing.r <= p.repeat_to ? p.repeat_list : undefined) || props.grid.cols?.[typing.c]?.repeat_list || undefined}
             onDone={(text) => {
               const at = typing;
