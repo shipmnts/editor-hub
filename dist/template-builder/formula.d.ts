@@ -36,6 +36,7 @@ export declare function evaluateFormula(src: string, scope: FormulaScope): {
     error?: string;
 };
 export declare function formulaRefs(src: string): string[];
+export declare function formulaFunctions(src: string): string[];
 export declare function amountInWords(amount: number): string;
 export declare function amountInWordsIntl(amount: number, currency?: string): string;
 export {};

@@ -120,11 +120,12 @@ export declare function TextWithVariables({ value, onChange, multiline, listKey,
     rows?: number;
     rich?: boolean;
 }): import("react").JSX.Element;
-export declare function RuleGroupEditor({ value, onChange, listKey, emptyText }: {
+export declare function RuleGroupEditor({ value, onChange, listKey, emptyText, max, }: {
     value?: RuleGroup;
     onChange: (g: RuleGroup) => void;
     listKey?: string;
     emptyText?: string;
+    max?: number;
 }): import("react").JSX.Element;
 export declare function RulesEditor({ value, onChange, pinned }: {
     value?: Rules;
@@ -134,7 +135,10 @@ export declare function RulesEditor({ value, onChange, pinned }: {
 export declare function TableGridEditor({ grid, tableId, onChange, headerRows, repeatList, repeatFrom, repeatTo, subList, subRow, groupTotalRow, }: {
     grid: TableGrid;
     tableId?: string;
-    onChange: (g: TableGrid, rowIndexes?: GridRowIndexes) => void;
+    onChange: (g: TableGrid, rowIndexes?: GridRowIndexes, column?: {
+        at: number;
+        delta: 1 | -1;
+    }) => void;
     headerRows: number;
     repeatList: string;
     repeatFrom: number;

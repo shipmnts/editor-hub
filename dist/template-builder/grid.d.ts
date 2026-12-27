@@ -23,6 +23,7 @@ export declare function spanCells(row: GridRow, columns: number): {
 export declare function setSpan(row: GridRow, columns: number, c: number, n: number): GridRow;
 export declare function insertColumn(rows: Cells, at: number): Cells;
 export declare function deleteColumn(rows: Cells, at: number): Cells;
+export declare function shiftWidths(widths: string | undefined, columns: number, at: number, delta: 1 | -1): string | undefined;
 export declare function shiftColumns(cols: (GridColumn | null)[] | undefined, at: number, delta: 1 | -1): (GridColumn | null)[] | undefined;
 export declare function styleRange<T extends object>(rows: {
     cells: string[];
@@ -96,11 +97,13 @@ export type TableEdit = {
 type EditableTable = GridRowIndexes & {
     grid: TableGrid;
     format?: string;
+    widths?: string;
 };
 export declare function applyTableEdit(p: EditableTable, e: TableEdit): (Partial<GridRowIndexes> & {
     grid: TableGrid;
     repeat_list?: string;
     format?: string;
+    widths?: string;
 }) | null;
 export declare function wideChunks(p: Pick<TableProps, "wide" | "format" | "grid">, visible: number[], printable?: number): number[][];
 export declare function resizeWidths(widths: number[], index: number, delta: number, min?: number): number[];

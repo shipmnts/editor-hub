@@ -33,6 +33,7 @@ export declare function PagedView({ content, root, onReady, onPlan, requestId, }
     requestId?: number;
     onPlan?: (plan: CmsPagePlan) => void;
 }): ReactElement;
+export declare function measureSettled(el: HTMLElement): boolean;
 export declare function PlanPages({ content, root, plan }: {
     content: CmsComponentData[];
     root: RootProps;

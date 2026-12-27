@@ -132,7 +132,7 @@ export declare function PinnedMarker({ label, rules, editing, usedKeys }: {
 export declare const align: (a?: Align) => BlockStyle;
 export type BadgeItem = {
     label: string;
-    when: Condition;
+    when?: Condition;
 };
 export type BadgesProps = Common & {
     items: BadgeItem[];

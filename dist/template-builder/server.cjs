@@ -2643,13 +2643,16 @@ function deleteColumn(rows, at) {
     return rows.map((row) => {
         let spans = row.spans ? [...row.spans] : undefined;
         let cells = [...row.cells];
+        const styles = row.styles ? [...row.styles] : undefined;
         if (spans) {
             const s = spanCells(row, row.cells.length).find((x) => x.c <= at && at < x.c + x.span);
             if (s && s.span > 1) {
-                // The span loses one column; if its first column goes, the next column takes over its text.
+                // The span loses one column; if its first column goes, the next column takes over its text and style.
                 if (s.c === at) {
                     spans[at + 1] = s.span - 1;
                     cells[at + 1] = cells[at];
+                    if (styles)
+                        styles[at + 1] = styles[at];
                 }
                 else
                     spans[s.c] = s.span - 1;
@@ -2657,8 +2660,19 @@ function deleteColumn(rows, at) {
             spans = spans.filter((_, j) => j !== at);
         }
         cells = cells.filter((_, j) => j !== at);
-        return withSpans({ ...row, cells, ...(row.styles ? { styles: row.styles.filter((_, j) => j !== at) } : {}) }, spans && cleanSpans(spans));
+        return withSpans({ ...row, cells, ...(styles ? { styles: styles.filter((_, j) => j !== at) } : {}) }, spans && cleanSpans(spans));
     });
+}
+// Relative widths ("20,30,50") move with an added or removed column; a new column gets the average share. Widths
+// that do not match the column count are left as they are (they are not used).
+function shiftWidths(widths, columns, at, delta) {
+    const parts = (widths || "").split(",").map((w) => Number(w.trim()));
+    if (!widths || parts.length !== columns || !parts.every((w) => Number.isFinite(w) && w > 0))
+        return widths;
+    if (delta === -1)
+        return parts.filter((_, j) => j !== at).join(",");
+    const avg = Math.round((parts.reduce((a, b) => a + b, 0) / parts.length) * 100) / 100;
+    return [...parts.slice(0, at), avg, ...parts.slice(at)].join(",");
 }
 // Column settings move with an added or removed column.
 function shiftColumns(cols, at, delta) {
@@ -2812,15 +2826,16 @@ function applyTableEdit(p, e) {
         ...(p.group_total_row !== undefined ? { group_total_row: p.group_total_row } : {}),
     };
     const grid = (next) => ({ ...p.grid, rows, ...next });
+    const widthsAfter = (at, delta) => (p.widths ? { widths: shiftWidths(p.widths, columns, at, delta) } : {});
     switch (e.kind) {
         case "addRow":
             return { grid: grid({ rows: insertRow(rows, columns, e.at) }), ...shiftRowIndexes(ix, e.at, 1) };
         case "removeRow":
             return rows.length > 1 ? { grid: grid({ rows: deleteRow(rows, e.at) }), ...shiftRowIndexes(ix, e.at, -1) } : null;
         case "addCol":
-            return { grid: grid({ columns: columns + 1, rows: insertColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, 1) }) };
+            return { grid: grid({ columns: columns + 1, rows: insertColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, 1) }), ...widthsAfter(e.at, 1) };
         case "removeCol":
-            return columns > 1 ? { grid: grid({ columns: columns - 1, rows: deleteColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, -1) }) } : null;
+            return columns > 1 ? { grid: grid({ columns: columns - 1, rows: deleteColumn(rows, e.at), cols: shiftColumns(p.grid.cols, e.at, -1) }), ...widthsAfter(e.at, -1) } : null;
         case "bold":
         case "align": {
             const old = (rows[e.r]?.styles?.[e.c] ?? {});
@@ -2902,14 +2917,14 @@ function wideChunks(p, visible, printable) {
         return [visible];
     const repeat = visible.slice(0, Math.max(0, Math.min(p.wide.repeat_columns ?? 1, visible.length - 1)));
     const repeatMm = repeat.reduce((s, c) => s + mm(c), 0);
-    // Repeating is dropped when the repeated columns leave no room.
-    const keep = repeatMm < printable * 0.6 ? repeat : [];
+    // Repeating is dropped when the repeated columns leave no room. "Show at most N columns" caps each part with the
+    // repeated columns included, so they leave room for at least one other.
+    const keep = (repeatMm < printable * 0.6 ? repeat : []).slice(0, Number.isFinite(maxCols) ? Math.max(0, maxCols - 1) : undefined);
     const room = printable - keep.reduce((s, c) => s + mm(c), 0);
     const rest = visible.filter((c) => !keep.includes(c));
     const chunks = [];
     let cur = [];
     let used = 0;
-    // "Show at most N columns" caps each part (the repeated columns included).
     const perPart = Math.max(1, maxCols - keep.length);
     rest.forEach((c) => {
         if (cur.length && (used + mm(c) > room || cur.length >= perPart)) {
@@ -3303,8 +3318,12 @@ function formulaRefs(src) {
                 walk(n.a);
                 walk(n.b);
             }
-            else if (n.k === "call")
+            else if (n.k === "call") {
                 n.args.forEach(walk);
+                // lookup() also takes its match and value fields as quoted names; they are read like any field.
+                if (n.fn === "lookup")
+                    [n.args[1], n.args[3]].forEach((a) => a?.k === "str" && a.v && refs.push(a.v));
+            }
         };
         walk(parseFormula(src));
     }
@@ -3312,6 +3331,29 @@ function formulaRefs(src) {
         // A formula that does not parse uses no fields.
     }
     return refs;
+}
+// The functions a formula calls (lower case, as the parser reads them).
+function formulaFunctions(src) {
+    const fns = [];
+    try {
+        const walk = (n) => {
+            if (n.k === "neg")
+                walk(n.a);
+            else if (n.k === "bin") {
+                walk(n.a);
+                walk(n.b);
+            }
+            else if (n.k === "call") {
+                fns.push(n.fn);
+                n.args.forEach(walk);
+            }
+        };
+        walk(parseFormula(src));
+    }
+    catch {
+        // A formula that does not parse calls nothing.
+    }
+    return fns;
 }
 const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
 const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
@@ -3329,8 +3371,10 @@ function amountInWords(amount) {
         return "";
     const negative = amount < 0;
     const abs = Math.abs(amount);
-    let whole = Math.floor(abs);
-    const paise = Math.round((abs - whole) * 100);
+    // Rounded to paise first, so 1.999 is Two (not One and 100 paise).
+    const minor = Math.round(abs * 100);
+    let whole = Math.floor(minor / 100);
+    const paise = minor % 100;
     if (whole === 0 && paise === 0)
         return "Zero Only";
     const parts = [];
@@ -3360,8 +3404,9 @@ function amountInWordsIntl(amount, currency = "") {
         return "";
     const negative = amount < 0;
     const abs = Math.abs(amount);
-    let whole = Math.floor(abs);
-    const cents = Math.round((abs - whole) * 100);
+    const minor = Math.round(abs * 100);
+    let whole = Math.floor(minor / 100);
+    const cents = minor % 100;
     const parts = [];
     const scales = [
         [1e12, "Trillion"],
@@ -3824,7 +3869,7 @@ function keysIn(value, into) {
         for (const m of value.matchAll(TOKEN)) {
             if (m[1].startsWith("=")) {
                 formulaRefs(m[1].slice(1)).forEach((k) => into.add(k));
-                if (/\bconvert\(/.test(m[1]))
+                if (formulaFunctions(m[1].slice(1)).includes("convert"))
                     [RATES_KEY, BASE_CURRENCY_KEY].forEach((x) => into.add(x));
             }
             else
@@ -3842,7 +3887,7 @@ function keysIn(value, into) {
             // Converting a currency reads the company's rates and base currency.
             if (k === "convert" && v && typeof v === "object")
                 [RATES_KEY, BASE_CURRENCY_KEY].forEach((x) => into.add(x));
-            if (["key", "value_key", "text_key", "repeat_list", "image_key", "logo_key", "sub_list", "stops_list", "sort_by", "group_by", "to_key", "unit_to_key"].includes(k) && typeof v === "string" && v)
+            if (["key", "value_key", "text_key", "repeat_list", "image_key", "logo_key", "sub_list", "stops_list", "sort_by", "group_by", "to_key", "unit_to_key", "carry_field"].includes(k) && typeof v === "string" && v)
                 into.add(v);
             else
                 keysIn(v, into);
@@ -3859,6 +3904,10 @@ function variablesUsed(content) {
     const add = (c) => componentVariables(c).forEach((k) => keys.add(k));
     content.content.forEach(add);
     Object.values(content.zones || {}).forEach((zone) => zone.forEach(add));
+    // Required fields are checked before printing even when no block prints them.
+    const required = content.root?.props?.required_keys;
+    if (Array.isArray(required))
+        required.forEach((k) => typeof k === "string" && k && keys.add(k));
     return [...keys].filter((k) => !k.startsWith(OPTION_PREFIX)).sort();
 }
 function isNotApplicable(v, facts = {}) {
@@ -3920,12 +3969,17 @@ function optionUsage(content, optionId) {
 function applyPrintOptions(base, options, chosen) {
     const values = { ...base };
     Object.entries(chosen).forEach(([id, v]) => (values[`${OPTION_PREFIX}${id}`] = v));
+    // Picks are positions in the record's own list; several pickers on one list keep the items each of them picked.
+    const picks = {};
     options.forEach((o) => {
+        var _a;
         const v = chosen[o.id] ?? o.default;
         values[`${OPTION_PREFIX}${o.id}`] = v;
-        if (o.type === "record_picker" && o.source && Array.isArray(v) && v.length && Array.isArray(values[o.source])) {
-            values[o.source] = values[o.source].filter((_, i) => v.includes(i));
-        }
+        if (o.type === "record_picker" && o.source && Array.isArray(v) && v.length && Array.isArray(base[o.source]))
+            (picks[_a = o.source] ?? (picks[_a] = [])).push(v);
+    });
+    Object.entries(picks).forEach(([source, sets]) => {
+        values[source] = base[source].filter((_, i) => sets.every((set) => set.includes(i)));
     });
     return values;
 }
@@ -4014,8 +4068,12 @@ function TokenText({ text, item, format, options, mask = "mask", values: scope, 
                     return (0,jsx_runtime_namespaceObject.jsx)("span", { children: "#ERR" }, i);
                 // A total or difference of amounts prints as an amount (currency, two decimals) like the fields it adds up.
                 const refs = formulaRefs(part.expr);
-                if (typeof value === "number" && refs.length && refs.every((k) => index[k]?.type === "amount") && !/\b(count|words|days_between|upper|convert)\(/.test(part.expr))
+                const fns = formulaFunctions(part.expr);
+                if (typeof value === "number" && refs.length && refs.every((k) => index[k]?.type === "amount") && !["count", "words", "days_between", "upper", "convert"].some((f) => fns.includes(f)))
                     return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(value, index[refs[0]], format, values, item, options) }, i);
+                // A number with its own format or options (decimals, how zero prints) uses them; otherwise the plain default.
+                if (typeof value === "number" && ((format && format !== "auto") || (options && Object.keys(options).length)))
+                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(value, undefined, format && format !== "auto" ? format : "number", values, item, options) }, i);
                 return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatFormulaResult(value) }, i);
             }
             if (mode === "names")
@@ -4056,7 +4114,8 @@ function Block({ rules, style, editing, usedKeys = [], children, className = "",
     const usesInvalid = usedKeys.some((k) => invalid.includes(k));
     const printOn = rules?.print_on && rules.print_on !== "once" ? PRINT_ON.find((p) => p.value === rules.print_on)?.label : null;
     if (!visible && !editing) {
-        if (!ruleOk && rules?.otherwise)
+        // The fallback text is part of the block: a user without the block's permission sees neither.
+        if (!ruleOk && permissionOk && rules?.otherwise)
             return (0,jsx_runtime_namespaceObject.jsx)("div", { className: `cms-block ${className}`, children: rules.otherwise });
         return null;
     }
@@ -4363,6 +4422,9 @@ function layoutCanvasPages(input) {
         if (isBand(el)) {
             if (type === "Footer")
                 footerSheets.add(pageNo);
+            // Page 1's header sits in the flow, so it takes its room on the first sheet (capacity() leaves it out there).
+            if (type === "Header" && pageNo === 0)
+                left -= heights[i];
             return;
         }
         const h = heights[i];
@@ -4529,19 +4591,21 @@ const WORDS = {
     side: ["left", "right"],
     position: ["top", "middle", "bottom"],
 };
+// These keys only ever hold a number, a colour or one word. React writes an array as its items joined, so
+// fill: ["url(…)"] would reach CSS as url(…): anything but the plain value is dropped.
 function cleanValue(key, value) {
     if (value === null || value === undefined || value === "")
         return { keep: true, value };
-    if (NUMBER_KEY.test(key) && typeof value !== "object") {
+    if (NUMBER_KEY.test(key)) {
         const n = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
         return Number.isFinite(n) ? { keep: true, value: n } : { keep: false };
     }
-    if (COLOR_KEY.test(key) && typeof value !== "object") {
+    if (COLOR_KEY.test(key)) {
         const c = safeColor(value);
         return c ? { keep: true, value: c } : { keep: false };
     }
-    if (Object.prototype.hasOwnProperty.call(WORDS, key) && typeof value === "string") {
-        return WORDS[key].includes(value) ? { keep: true, value } : { keep: false };
+    if (Object.prototype.hasOwnProperty.call(WORDS, key)) {
+        return typeof value === "string" && WORDS[key].includes(value) ? { keep: true, value } : { keep: false };
     }
     return { keep: true, value: cleanDesign(value) };
 }
@@ -4621,7 +4685,8 @@ function parseInline(line) {
         if (ch === "{") {
             const end = line.indexOf("}", i);
             if (end > 0) {
-                buf += line.slice(i, end + 1);
+                // Earlier versions escaped inside tokens ({party.contact\_name}); a token never holds an escape.
+                buf += line.slice(i, end + 1).replace(/\\([*_\\])/g, "$1");
                 i = end + 1;
                 continue;
             }
@@ -4743,11 +4808,16 @@ function richToPlain(text) {
         : b.items.map((it, i) => `${b.kind === "ul" ? "• " : `${(b.start ?? 1) + i}. `}${it.inlines.map((x) => x.text).join("")}`))
         .join("\n");
 }
-// Plain text made safe to read as markup (markers already in it stay as typed).
+// Plain text made safe to read as markup (markers already in it stay as typed). {field} and {=formula} tokens are
+// read as they are, so only the text around them is escaped.
 function plainToRich(text) {
     return (text || "")
         .split("\n")
-        .map((line) => line.replace(/([*_\\])/g, "\\$1").replace(/^(\[|- |• |\d+\. )/, "\\$1"))
+        .map((line) => line
+        .split(/(\{[^{}]*\})/)
+        .map((part, i) => (i % 2 ? part : part.replace(/([*_\\])/g, "\\$1")))
+        .join("")
+        .replace(/^(\[|- |• |\d+\. )/, "\\$1"))
         .join("\n");
 }
 
@@ -4757,6 +4827,8 @@ var qrcode_default = /*#__PURE__*/__webpack_require__.n(qrcode);
 ;// ./src/template-builder/barcode.tsx
 
 
+// The default encoder keeps only the low byte of each character ("汉" became "I"); UTF-8 leaves ASCII unchanged.
+(qrcode_default()).stringToBytes = (qrcode_default()).stringToBytesFuncs["UTF-8"];
 // Code 128 (set B) bar widths for values 0–106; 106 is the stop pattern.
 const CODE128 = ("212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 " +
     "123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 " +
@@ -4817,6 +4889,8 @@ function resolveText(text, state, item) {
         if (part.kind === "formula") {
             if (mode === "names")
                 return `[= ${part.expr}]`;
+            if (formulaRefs(part.expr).some((k) => !canSee(state, k)))
+                return "Ø";
             return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) }).value);
         }
         if (mode === "names")
@@ -4880,8 +4954,9 @@ function FieldBlock(p) {
     return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: `cms-field cms-field--${p.label_position}`, children: [showLabel && ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-field__label", children: [p.box_no && (0,jsx_runtime_namespaceObject.jsx)("b", { className: "cms-field__no", children: p.box_no }), label] })), (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-field__value", children: content })] }) }));
 }
 function ImageBlock(p) {
-    const { mode, values, assets } = useRenderState();
-    const src = p.source === "field" ? (mode === "values" ? safeSrc(values[p.image_key]) : "") : p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : safeSrc(p.url);
+    const state = useRenderState();
+    const { mode, values, assets } = state;
+    const src = p.source === "field" ? (mode === "values" && canSee(state, p.image_key) ? safeSrc(values[p.image_key]) : "") : p.source === "upload" ? assets?.[p.asset_id ?? ""] ?? "" : safeSrc(p.url);
     const box = {
         width: `${p.width_mm}mm`,
         maxWidth: "100%",
@@ -4896,8 +4971,9 @@ function ImageBlock(p) {
     return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: src ? ((0,jsx_runtime_namespaceObject.jsx)("img", { src: src, alt: "", style: box })) : ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-image__placeholder", style: { width: `${p.width_mm}mm`, ...(p.height_mm ? { height: `${p.height_mm}mm` } : {}) }, children: p.source === "field" && p.image_key ? (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: p.image_key }) : p.source === "upload" && p.asset_id ? "Image not found" : "Logo / image" })) }));
 }
 function SignatureBlock(p) {
-    const { mode, values } = useRenderState();
-    const img = p.image_key && mode === "values" ? safeSrc(values[p.image_key]) : "";
+    const state = useRenderState();
+    const { mode, values } = state;
+    const img = p.image_key && mode === "values" && canSee(state, p.image_key) ? safeSrc(values[p.image_key]) : "";
     return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: { align: "right", ...p.style }, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsxs)("div", { className: "cms-signature", children: [p.above && ((0,jsx_runtime_namespaceObject.jsx)("div", { children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.above }) })), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-signature__space", style: { height: `${p.space_mm}mm` }, children: img && (0,jsx_runtime_namespaceObject.jsx)("img", { src: img, alt: "" }) }), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-signature__line" }), (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-signature__label", children: p.label }), p.below && ((0,jsx_runtime_namespaceObject.jsx)("div", { children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.below }) }))] }) }));
 }
 function DividerBlock(p) {
@@ -4918,12 +4994,15 @@ function CheckboxBlock(p) {
     return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-check", children: p.layout === "label_first" ? ((0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, { children: [(0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.label }), " ", box] })) : ((0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, { children: [box, " ", (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.label })] })) }) }));
 }
 function TermsBlock(p) {
-    const { mode, values } = useRenderState();
+    const state = useRenderState();
+    const { mode, values } = state;
     let items;
     if (p.source === "text")
         items = (p.text || "").split("\n").filter((l) => l.trim());
     else if (p.source === "clauses" || mode === "names")
         items = [];
+    else if (!canSee(state, p.text_key))
+        items = p.rules?.if_cant_see === "blank" ? [] : ["Ø"];
     else
         items = String(values[p.text_key] ?? "").split("\n").filter((l) => l.trim());
     const line = (t) => (p.source === "text" ? (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: t }) : t);
@@ -4937,7 +5016,7 @@ function PageNoBlock(p) {
     // data-cms-field lets the Word file use real page-number fields (they follow edits made in Word); a block that
     // starts at another number keeps typed numbers, which a plain field cannot offset.
     const parts = (p.text || "").replace(/\{today\}/g, today).split(/(\{page\}|\{pages\})/);
-    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: parts.map((part, i) => part in numbers ? ((0,jsx_runtime_namespaceObject.jsx)("span", { "data-cms-field": offset ? undefined : part === "{page}" ? "page" : "pages", children: numbers[part] }, i)) : (part && (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: part }, i))) }));
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: parts.map((part, i) => part === "{page}" || part === "{pages}" ? ((0,jsx_runtime_namespaceObject.jsx)("span", { "data-cms-field": offset ? undefined : part === "{page}" ? "page" : "pages", children: numbers[part] }, i)) : (part && (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: part }, i))) }));
 }
 function QrBlock(p) {
     const state = useRenderState();
@@ -5021,10 +5100,16 @@ function exitOnKey(key, query) {
     return null;
 }
 // Where a "{" was just typed (its index), or null when the change was anything else. Typing over a selection counts:
-// the text before the caret is unchanged, and the text after it is the old text after the selection.
-function typedBrace(prev, next, caret) {
+// the text before the caret is unchanged, and the text after it is the old text after the selection. inputType is
+// the browser's (a deletion never types a brace); without it, a shorter text whose brace was already there before
+// the caret is a deletion too.
+function typedBrace(prev, next, caret, inputType) {
     const at = caret - 1;
+    if (inputType?.startsWith("delete"))
+        return null;
     if (at < 0 || next[at] !== "{" || next.length > prev.length + 1)
+        return null;
+    if (!inputType && next.length < prev.length && prev[at] === "{")
         return null;
     if (next.slice(0, at) !== prev.slice(0, at))
         return null;
@@ -5374,7 +5459,7 @@ function TextWithVariables({ value, onChange, multiline, listKey, rows = 4, rich
         onChange: (e) => {
             const next = e.target.value;
             const caret = e.target.selectionStart ?? next.length;
-            const brace = fields_typedBrace(text, next, caret);
+            const brace = fields_typedBrace(text, next, caret, e.nativeEvent?.inputType);
             if (brace !== null)
                 setPopAt(brace);
             onChange(next);
@@ -5408,7 +5493,8 @@ function TextWithVariables({ value, onChange, multiline, listKey, rows = 4, rich
     const track = (e) => setCaret(e.currentTarget.selectionStart ?? 0);
     return (_jsxs("div", { className: `cms-twv${readOnly ? "" : " cms-twv--button"}${bar ? " cms-twv--rich" : ""}`, children: [bar, multiline ? _jsx("textarea", { rows: rows, ...common, onKeyDown: keys, onKeyUp: track, onClick: track }) : _jsx("input", { ...common }), !readOnly && (_jsx("button", { type: "button", className: "cms-twv__btn", title: "Insert a field (or type { in the text)", "aria-label": "Insert a field", onMouseDown: (e) => e.preventDefault(), onClick: () => (pop ? setPop(null) : openFromButton()), children: "{ }" })), pop && !readOnly && _jsx(FieldPopover, { listKey: listKey, onPick: pick, onExit: leaveSearch, onDismiss: () => setPop(null) })] }));
 }
-function RuleGroupEditor({ value, onChange, listKey, emptyText = "Always – no condition" }) {
+// max: how many conditions the caller keeps (a badge or label rule keeps one).
+function RuleGroupEditor({ value, onChange, listKey, emptyText = "Always – no condition", max, }) {
     const { readOnly } = useFields();
     const { Button } = fields_useUi();
     const group = value || { match: "all", rules: [] };
@@ -5419,7 +5505,7 @@ function RuleGroupEditor({ value, onChange, listKey, emptyText = "Always – no 
                 ] })), !group.rules.length && _jsx("div", { className: "cms-row__hint", children: emptyText }), group.rules.map((r, i) => {
                 const op = fields_CONDITION_OPS.find((o) => o.value === r.op) || fields_CONDITION_OPS[0];
                 return (_jsxs("div", { className: "cms-rule", children: [i > 0 && _jsx("span", { className: "cms-rule__join", children: group.match === "any" ? "OR" : "AND" }), _jsx(VariableSelect, { value: r.key, onChange: (key) => set(i, { key }), listKey: listKey, filter: () => true, placeholder: "Field to check" }), _jsxs("div", { className: "cms-rule__line", children: [_jsx(Select, { value: r.op, options: fields_CONDITION_OPS.map((o) => ({ value: o.value, label: o.label })), onChange: (v) => set(i, { op: v }) }), op.needsValue && _jsx(TextInput, { value: r.value ?? "", placeholder: "Value", onChange: (v) => set(i, { value: v }) }), !readOnly && (_jsx(Button, { kind: "text", size: "small", "aria-label": "Remove condition", onClick: () => onChange({ ...group, rules: group.rules.filter((_, j) => j !== i) }), children: "\u00D7" }))] })] }, i));
-            }), !readOnly && (_jsx(Button, { kind: "link", size: "small", onClick: () => onChange({ ...group, rules: [...group.rules, { key: "", op: "is_not_empty" }] }), children: "+ Add a condition" }))] }));
+            }), !readOnly && (max === undefined || group.rules.length < max) && (_jsx(Button, { kind: "link", size: "small", onClick: () => onChange({ ...group, rules: [...group.rules, { key: "", op: "is_not_empty" }] }), children: "+ Add a condition" }))] }));
 }
 function RulesEditor({ value, onChange, pinned }) {
     const { users } = useFields();
@@ -5458,7 +5544,7 @@ function TableGridEditor({ grid, tableId, onChange, headerRows, repeatList, repe
         ? { r1: Math.min(anchor.r, focus.r), r2: Math.max(anchor.r, focus.r), c1: Math.min(anchor.c, focus.c), c2: Math.max(anchor.c, focus.c) }
         : null;
     const inRange = (r, c) => !!range && r >= range.r1 && r <= range.r2 && c >= range.c1 && c <= range.c2;
-    const commit = (next, rowIndexes) => onChange({ columns, rows, ...(cols ? { cols } : {}), ...next }, rowIndexes);
+    const commit = (next, rowIndexes, column) => onChange({ columns, rows, ...(cols ? { cols } : {}), ...next }, rowIndexes, column);
     const setCell = (r, c, text) => commit({ rows: rows.map((row, i) => (i === r ? { ...row, cells: row.cells.map((t, j) => (j === c ? text : t)) } : row)) });
     const rowList = (r) => (repeatList && r >= repeatFrom && r <= repeatTo ? repeatList : undefined);
     const ix = {
@@ -5470,8 +5556,8 @@ function TableGridEditor({ grid, tableId, onChange, headerRows, repeatList, repe
     };
     const addRow = (at) => commit({ rows: fields_insertRow(rows, columns, at) }, fields_shiftRowIndexes(ix, at, 1));
     const removeRow = (at) => rows.length > 1 && commit({ rows: fields_deleteRow(rows, at) }, fields_shiftRowIndexes(ix, at, -1));
-    const addCol = (at) => commit({ columns: columns + 1, rows: fields_insertColumn(rows, at), cols: fields_shiftColumns(cols, at, 1) });
-    const removeCol = (at) => columns > 1 && commit({ columns: columns - 1, rows: fields_deleteColumn(rows, at), cols: fields_shiftColumns(cols, at, -1) });
+    const addCol = (at) => commit({ columns: columns + 1, rows: fields_insertColumn(rows, at), cols: fields_shiftColumns(cols, at, 1) }, undefined, { at, delta: 1 });
+    const removeCol = (at) => columns > 1 && commit({ columns: columns - 1, rows: fields_deleteColumn(rows, at), cols: fields_shiftColumns(cols, at, -1) }, undefined, { at, delta: -1 });
     const paste = (r0, c0, text) => {
         const lines = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
         if (lines.length < 2 && lines[0].length < 2)
@@ -5553,7 +5639,8 @@ function FormatEditor({ format, options, onChange, amounts, }) {
         onChange(format, Object.keys(next).length ? next : undefined);
     };
     const conv = o.convert;
-    const convMode = !conv ? "" : conv.to_key ? "field" : conv.to ?? "";
+    // to_key "" is the field mode before a field is chosen.
+    const convMode = !conv ? "" : conv.to_key !== undefined ? "field" : conv.to ?? "";
     return (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Format", children: _jsx(Select, { value: format, options: fields_VALUE_FORMATS, onChange: (f) => onChange(f, options) }) }), _jsx(Row, { label: "Decimals", children: _jsx(Seg, { value: o.decimals ?? -1, onChange: (d) => set({ decimals: d < 0 ? undefined : d }), options: [
                         { value: -1, label: "Auto" },
                         { value: 0, label: "0" },
@@ -5684,7 +5771,7 @@ function PrintOptionsEditor({ options, onChange, usage, }) {
                                     ] }) })), o.type === "text" && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Several lines", hint: "Ops type a block such as an address; it prints with its line breaks.", children: _jsx(Seg, { value: !!o.multiline, onChange: (v) => set(o.id, { multiline: v || undefined }), options: [
                                                 { value: true, label: "Yes" },
                                                 { value: false, label: "No" },
-                                            ] }) }), _jsx(Row, { label: "Default", children: o.multiline ? (_jsx("textarea", { className: "cms-input", rows: 3, value: String(o.default ?? ""), onChange: (e) => set(o.id, { default: e.target.value }) })) : (_jsx(TextInput, { value: String(o.default ?? ""), onChange: (v) => set(o.id, { default: v }) })) })] })), o.type === "select" && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Choices", hint: "Separate with commas.", children: _jsx(ListInput, { value: o.options || [], onChange: (options) => set(o.id, { options }) }) }), _jsx(Row, { label: "Default", children: _jsx(Select, { value: String(o.default ?? ""), options: [{ value: "", label: "None" }, ...(o.options || []).map((x) => ({ value: x, label: x }))], onChange: (v) => set(o.id, { default: v }) }) })] })), o.type === "record_picker" && (_jsx(Row, { label: "Items of", hint: "Ops tick which items to print; tables over this list show only those.", children: _jsx(VariableSelect, { value: o.source ?? "", filter: (v) => v.type === "list", onChange: (source) => set(o.id, { source }), placeholder: "Pick a list" }) })), o.type === "table_input" && (_jsx(Row, { label: "Columns ops fill in", hint: "Separate with commas. Use the option as a list in a Table.", children: _jsx(ListInput, { value: o.columns || [], onChange: (columns) => set(o.id, { columns }) }) })), o.type === "type_quantity" && _jsx("div", { className: "cms-row__hint", children: "Ops type a container type and quantity, e.g. a CRO before container numbers exist." }), o.type === "letter_head" && _jsx("div", { className: "cms-row__hint", children: "Ops pick a letterhead from the library; it replaces the template's header for that print." }), o.type === "landscape" && _jsx("div", { className: "cms-row__hint", children: "When on, the page prints in landscape." }), ["text", "select", "table_input", "type_quantity", "record_picker"].includes(o.type) && (_jsx(Toggle, { checked: !!o.required, onChange: (required) => set(o.id, { required }), label: "Required: Print stays blocked until it is filled" })), _jsx(Row, { label: "Group", hint: "Options with the same group are shown together when ops print.", children: _jsx(TextInput, { value: o.group ?? "", onChange: (group) => set(o.id, { group: group || undefined }) }) }), _jsx(Row, { label: "Help text", hint: "Shown next to the option when ops print.", children: _jsx(TextInput, { value: o.help ?? "", onChange: (help) => set(o.id, { help: help || undefined }) }) }), _jsx(Row, { label: "Field name", children: _jsx("code", { className: "cms-code", children: `{option.${o.id}}` }) }), !readOnly && (_jsx(Button, { kind: "link", size: "small", danger: true, onClick: () => onChange(options.filter((x) => x.id !== o.id)), children: "Delete this option" }))] }))] }, o.id))), !readOnly && (_jsx(Button, { onClick: () => {
+                                            ] }) }), _jsx(Row, { label: "Default", children: o.multiline ? (_jsx("textarea", { className: "cms-input", rows: 3, readOnly: readOnly, value: String(o.default ?? ""), onChange: (e) => set(o.id, { default: e.target.value }) })) : (_jsx(TextInput, { value: String(o.default ?? ""), onChange: (v) => set(o.id, { default: v }) })) })] })), o.type === "select" && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Choices", hint: "Separate with commas.", children: _jsx(ListInput, { value: o.options || [], onChange: (options) => set(o.id, { options }) }) }), _jsx(Row, { label: "Default", children: _jsx(Select, { value: String(o.default ?? ""), options: [{ value: "", label: "None" }, ...(o.options || []).map((x) => ({ value: x, label: x }))], onChange: (v) => set(o.id, { default: v }) }) })] })), o.type === "record_picker" && (_jsx(Row, { label: "Items of", hint: "Ops tick which items to print; tables over this list show only those.", children: _jsx(VariableSelect, { value: o.source ?? "", filter: (v) => v.type === "list", onChange: (source) => set(o.id, { source }), placeholder: "Pick a list" }) })), o.type === "table_input" && (_jsx(Row, { label: "Columns ops fill in", hint: "Separate with commas. Use the option as a list in a Table.", children: _jsx(ListInput, { value: o.columns || [], onChange: (columns) => set(o.id, { columns }) }) })), o.type === "type_quantity" && _jsx("div", { className: "cms-row__hint", children: "Ops type a container type and quantity, e.g. a CRO before container numbers exist." }), o.type === "letter_head" && _jsx("div", { className: "cms-row__hint", children: "Ops pick a letterhead from the library; it replaces the template's header for that print." }), o.type === "landscape" && _jsx("div", { className: "cms-row__hint", children: "When on, the page prints in landscape." }), ["text", "select", "table_input", "type_quantity", "record_picker"].includes(o.type) && (_jsx(Toggle, { checked: !!o.required, onChange: (required) => set(o.id, { required }), label: "Required: Print stays blocked until it is filled" })), _jsx(Row, { label: "Group", hint: "Options with the same group are shown together when ops print.", children: _jsx(TextInput, { value: o.group ?? "", onChange: (group) => set(o.id, { group: group || undefined }) }) }), _jsx(Row, { label: "Help text", hint: "Shown next to the option when ops print.", children: _jsx(TextInput, { value: o.help ?? "", onChange: (help) => set(o.id, { help: help || undefined }) }) }), _jsx(Row, { label: "Field name", children: _jsx("code", { className: "cms-code", children: `{option.${o.id}}` }) }), !readOnly && (_jsx(Button, { kind: "link", size: "small", danger: true, onClick: () => onChange(options.filter((x) => x.id !== o.id)), children: "Delete this option" }))] }))] }, o.id))), !readOnly && (_jsx(Button, { onClick: () => {
                     const id = `opt_${Math.random().toString(36).slice(2, 7)}`;
                     onChange([...options, { id, label: "New print option", type: "yes_no", default: false }]);
                     setOpen(id);
@@ -6099,7 +6186,7 @@ function tableRows(p, state, extraHidden) {
         });
         groups.forEach((grp, gi) => {
             if (p.group_by) {
-                const text = p.group_heading ? p.group_heading : String(grp.value ?? "—");
+                const text = p.group_heading ? p.group_heading : !canSee(state, p.group_by) ? (p.rules?.if_cant_see === "blank" ? "" : "Ø") : String(grp.value ?? "—");
                 body.push({ key: `g${gi}`, kind: "group", keepNext: true, cells: [{ text, item: grp.items[0], colSpan: p.grid.columns, rowSpan: 1, th: false }] });
             }
             grp.items.forEach((item, k) => body.push(...itemRows({ ...item, [ROW_NO]: grp.first + k + 1 }, grp.first + k)));
@@ -6223,7 +6310,7 @@ function CellTyping({ text, initial, multiline, listKey, onDone }) {
     return ((0,jsx_runtime_namespaceObject.jsxs)("span", { ref: wrap, className: "cms-celledit-wrap", onClick: stop, onDoubleClick: stop, children: [(0,jsx_runtime_namespaceObject.jsx)("textarea", { ref: area, className: "cms-celledit", autoFocus: true, rows: Math.max(1, draft.split("\n").length), value: draft, onChange: (e) => {
                     const next = e.target.value;
                     const caret = e.target.selectionStart ?? next.length;
-                    const brace = typedBrace(draft, next, caret);
+                    const brace = typedBrace(draft, next, caret, e.nativeEvent.inputType);
                     if (brace !== null)
                         setPop({ at: brace, end: brace + 1, brace: true });
                     setDraft(next);
@@ -6257,13 +6344,14 @@ function TableBlock(props) {
     const focus = (0,external_react_namespaceObject.useSyncExternalStore)(cellFocus.subscribe, cellFocus.get, cellFocus.get);
     const tableRef = (0,external_react_namespaceObject.useRef)(null);
     (0,external_react_namespaceObject.useEffect)(() => (live && tableRef.current ? canvas.attach(tableRef.current) : undefined), [live, canvas]);
+    // rk: the rendered row's key, so a template row repeated for each item opens one editor, not one per item.
     const [typing, setTyping] = (0,external_react_namespaceObject.useState)(null);
     const cellAt = (target) => {
         const td = target?.closest?.("[data-cell]");
         if (!td)
             return null;
         const [r, c] = (td.dataset.cell || "").split(":").map(Number);
-        return { r, c };
+        return { r, c, rk: td.dataset.rk };
     };
     const onCellDoubleClick = (e) => {
         const at = cellAt(e.target);
@@ -6323,7 +6411,11 @@ function TableBlock(props) {
     const cell = (c, i, row) => {
         const Tag = c.th ? "th" : "td";
         const css = { ...(c.th && p.header_fill ? { background: p.header_fill } : {}), ...cellCss(c.style) };
-        return ((0,jsx_runtime_namespaceObject.jsxs)(Tag, { colSpan: c.colSpan > 1 ? c.colSpan : undefined, rowSpan: c.rowSpan > 1 ? c.rowSpan : undefined, style: Object.keys(css).length ? css : undefined, "data-cell": live && row.src !== undefined && c.edit !== undefined ? `${row.src}:${c.edit}` : undefined, className: live && focus?.tableId === p.id && focus.r === row.src && focus.c === c.edit ? "cms-cell--focus" : undefined, children: [row.repeat && i === 0 && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-table__marker", children: row.repeat }), state.mode !== "values" && row.key === "h0" && c.col !== undefined && p.grid.cols?.[c.col]?.repeat_list && ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-table__marker", children: ["\u21BB Column for each ", state.index[p.grid.cols[c.col].repeat_list]?.label ?? p.grid.cols[c.col].repeat_list] })), live && typing && typing.r === row.src && typing.c === c.edit && c.col === (p._col ? p._col.src.indexOf(c.edit) : c.edit) ? ((0,jsx_runtime_namespaceObject.jsx)(CellTyping, { text: p.grid.rows[typing.r]?.cells[typing.c] ?? "", listKey: (p.repeat_list && typing.r >= p.repeat_from && typing.r <= p.repeat_to ? p.repeat_list : undefined) || props.grid.cols?.[typing.c]?.repeat_list || undefined, onDone: (text) => {
+        return ((0,jsx_runtime_namespaceObject.jsxs)(Tag, { colSpan: c.colSpan > 1 ? c.colSpan : undefined, rowSpan: c.rowSpan > 1 ? c.rowSpan : undefined, style: Object.keys(css).length ? css : undefined, "data-cell": live && row.src !== undefined && c.edit !== undefined ? `${row.src}:${c.edit}` : undefined, "data-rk": live && row.src !== undefined && c.edit !== undefined ? row.key : undefined, className: live && focus?.tableId === p.id && focus.r === row.src && focus.c === c.edit ? "cms-cell--focus" : undefined, children: [row.repeat && i === 0 && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-table__marker", children: row.repeat }), state.mode !== "values" && row.key === "h0" && c.col !== undefined && p.grid.cols?.[c.col]?.repeat_list && ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-table__marker", children: ["\u21BB Column for each ", state.index[p.grid.cols[c.col].repeat_list]?.label ?? p.grid.cols[c.col].repeat_list] })), live && typing && typing.r === row.src && typing.c === c.edit && (!typing.rk || typing.rk === row.key) && c.col === (p._col ? p._col.src.indexOf(c.edit) : c.edit) ? ((0,jsx_runtime_namespaceObject.jsx)(CellTyping
+                // The saved cell's text: p.grid has the repeated columns expanded, so its indexes are not the saved ones.
+                , { 
+                    // The saved cell's text: p.grid has the repeated columns expanded, so its indexes are not the saved ones.
+                    text: props.grid.rows[typing.r]?.cells[typing.c] ?? "", listKey: (p.repeat_list && typing.r >= p.repeat_from && typing.r <= p.repeat_to ? p.repeat_list : undefined) || props.grid.cols?.[typing.c]?.repeat_list || undefined, onDone: (text) => {
                         const at = typing;
                         setTyping(null);
                         if (text !== null && at)
@@ -6335,6 +6427,8 @@ function TableBlock(props) {
     const carried = (n) => {
         if (!p.carry_field || state.mode !== "values")
             return null;
+        if (!canSee(state, p.carry_field))
+            return p.rules?.if_cant_see === "blank" ? "" : "Ø";
         const sum = body.slice(0, n).reduce((acc, row) => acc + (row.carry ?? 0), 0);
         return formatValue(Math.round(sum * 100) / 100, state.index[p.carry_field], undefined, state.values) || "0";
     };
@@ -6440,7 +6534,7 @@ const columnsDefaults = (layout) => ({
 // "28, 72" → [28, 72]; null unless 1–6 positive numbers.
 function parseWidths(text) {
     const parts = (text || "").split(/[,/]/).map((t) => Number(t.trim()));
-    return parts.length >= 1 && parts.length <= MAX_COLUMNS && parts.every((w) => w > 0) ? parts : null;
+    return parts.length >= 1 && parts.length <= MAX_COLUMNS && parts.every((w) => Number.isFinite(w) && w > 0) ? parts : null;
 }
 // The columns' widths in %, from the preset or the custom widths (an invalid custom value falls back to 2 equal).
 function columnPercents(p) {
@@ -6641,16 +6735,39 @@ const rulesOnce = { print_on: "once" };
 const used = (props) => componentVariables({ type: "", props: { ...props, id: "" } });
 const editing = (p) => !!p.puck?.isEditing;
 // collapse_if_next_hidden: the space only prints when the block after it prints (no gap above a hidden section).
-function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, editing: isEditing }) {
-    const { mode, values, content = [] } = useRenderState();
-    if (collapse_if_next_hidden && mode === "values" && !isEditing && id) {
-        const at = content.findIndex((c) => c.props.id === id);
-        const next = at >= 0 ? content[at + 1] : undefined;
-        const nextRules = (next?.props.rules || {});
-        if (next && nextRules.show_when && !evaluateGroup(nextRules.show_when, values))
-            return (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, {});
+// The list of blocks holding the block with this id: the page's content, or a column / band slot inside a block.
+function siblingsOf(list, id) {
+    if (list.some((c) => c?.props?.id === id))
+        return list;
+    for (const c of list) {
+        for (const v of Object.values(c?.props ?? {})) {
+            if (!Array.isArray(v) || !v.some((x) => x && typeof x === "object" && "type" in x && "props" in x))
+                continue;
+            const found = siblingsOf(v, id);
+            if (found)
+                return found;
+        }
     }
-    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: rules, editing: isEditing, children: (0,jsx_runtime_namespaceObject.jsx)("div", { style: { height: `${height_mm}mm` } }) }));
+    return null;
+}
+function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, style, editing: isEditing }) {
+    const state = useRenderState();
+    const { mode, values, user, content = [] } = state;
+    if (collapse_if_next_hidden && mode === "values" && !isEditing && id) {
+        const list = siblingsOf(content, id) ?? [];
+        const next = list[list.findIndex((c) => c.props.id === id) + 1];
+        if (next) {
+            // Hidden the same way Block hides it: its rule (unless its fallback text prints), its permission, or a field
+            // the user cannot see when it is set to hide.
+            const r = (next.props.rules || {});
+            const permissionOk = !r.permission || !user || user.permissions.includes(r.permission);
+            const ruleOk = !r.show_when || evaluateGroup(r.show_when, values);
+            const fieldHidden = r.if_cant_see === "hide" && componentVariables(next).some((k) => !canSee(state, k));
+            if (!permissionOk || fieldHidden || (!ruleOk && !r.otherwise))
+                return (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, {});
+        }
+    }
+    return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: rules, style: style, editing: isEditing, children: (0,jsx_runtime_namespaceObject.jsx)("div", { style: { height: `${height_mm}mm` } }) }));
 }
 // One component per palette tile ("1 Column", "2 Columns" …); they differ only in the layout they start with.
 function columnsComponent(type) {
@@ -6827,12 +6944,15 @@ function StaticBlock({ component }) {
     return (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: def.render({ ...component.props, puck: STATIC_PUCK, editMode: false }) });
 }
 function PinnedLayer({ content, page, total }) {
-    const { mode, values } = useRenderState();
+    const { mode, values, user } = useRenderState();
     return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: content
             .filter((c) => PINNED_TYPES.includes(c.type))
             .filter((c) => {
             const rules = (c.props.rules || {});
             if (mode === "values" && !evaluateGroup(rules.show_when, values))
+                return false;
+            // Pinned items are drawn outside Block, so its permission check is made here.
+            if (mode !== "names" && rules.permission && user && !user.permissions.includes(rules.permission))
                 return false;
             const on = rules.print_on ?? "once";
             if (on === "first" || on === "once")
@@ -6860,7 +6980,7 @@ function LetterheadBlock(p) {
     const divider = p.divider && p.divider !== "none" ? { borderBottom: `${DIVIDER_PT[p.divider]} solid var(--cms-print-accent)`, paddingBottom: "2mm" } : {};
     if (partId || p.source === "library")
         return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, children: partId ? (0,jsx_runtime_namespaceObject.jsx)(PartView, { id: partId, kind: "headers" }) : (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: "No letterhead in the library" }) }));
-    const logoSrc = p.logo === "url" ? safeSrc(p.logo_url) : p.logo === "upload" ? assets?.[p.logo_asset_id ?? ""] ?? "" : p.logo === "field" && mode === "values" ? safeSrc(values[p.logo_key]) : "";
+    const logoSrc = p.logo === "url" ? safeSrc(p.logo_url) : p.logo === "upload" ? assets?.[p.logo_asset_id ?? ""] ?? "" : p.logo === "field" && mode === "values" && canSee(state, p.logo_key) ? safeSrc(values[p.logo_key]) : "";
     const logo = p.logo === "none" || (!logoSrc && mode === "values") ? null : logoSrc ? ((0,jsx_runtime_namespaceObject.jsx)("img", { className: "cms-lh__logo", src: logoSrc, alt: "", style: { width: `${p.logo_mm}mm` } })) : ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-image__placeholder cms-lh__logo", style: { width: `${p.logo_mm}mm`, height: `${p.logo_mm * 0.6}mm` }, children: p.logo === "field" && p.logo_key ? (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: p.logo_key }) : "Logo" }));
     const show = p.show || letterheadDefaults().show;
     const line = (k) => {
@@ -7272,6 +7392,10 @@ function planPages(input, m) {
         newPage();
         placeTable(b, letter, from);
     });
+    // The annexures were placed with middle-page room, but the final page prints the last-page bands: when they do not
+    // fit under the last annexure rows, the bands get a page of their own.
+    if (annexes.length && bands("last", designPage) - bands("middle", designPage) > left + 0.5)
+        newPage();
     return { pages, bodyEnd };
     // Places a table, split between rows across pages. annexLetterOf: as an annexure (its own measured box);
     // chunk: one column part of a too-wide table.
@@ -7286,7 +7410,9 @@ function planPages(input, m) {
             ...(annexLetterOf ? { annex: { letter: annexLetterOf, role: "annex", first } } : {}),
             ...(chunk !== undefined ? { chunk } : {}),
         });
-        const whole = () => (annexLetterOf || chunk !== undefined ? { index: b.index, slice: { ...WHOLE, ...annex(true) } } : { index: b.index });
+        // From startRow: an annexure whose first items print in place starts after them.
+        const whole = () => annexLetterOf || chunk !== undefined || startRow ? { index: b.index, slice: { ...WHOLE, from: startRow, ...annex(true) } } : { index: b.index };
+        const wholeHeight = full - rows.slice(0, startRow).reduce((s, r) => s + r.h, 0);
         if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1, designPage)))) {
             current().items.push(whole());
             left -= full;
@@ -7296,7 +7422,7 @@ function planPages(input, m) {
             if (current().items.length)
                 newPage();
             current().items.push(whole());
-            left -= full;
+            left -= wholeHeight;
             return;
         }
         const head = measured?.head ?? 0;
@@ -7574,11 +7700,21 @@ function PagedView({ content, root, onReady, onPlan, requestId = 0, }) {
     };
     const pagesRef = paginate_useRef(null);
     useLayoutEffect(() => {
-        if (plan && pagesRef.current && onReady)
+        // A plan made while pictures or fonts are still loading is not handed out: their loading plans the pages again,
+        // and this runs once more with that plan.
+        if (plan && pagesRef.current && onReady && measureSettled(pagesRef.current))
             onReady(pagesRef.current);
     }, [plan, requestId]);
     const { width } = paginate_pageSize(root);
     return (paginate_jsxs("div", { className: "cms-pages", ref: pagesRef, children: [paginate_jsx(paginate_RenderContext.Provider, { value: { ...state, paginated: true, page: { number: 1, total: 1 }, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: paginate_jsx(Measure, { content: content, root: root, onMeasured: onMeasured, onReflow: () => setReflows((n) => n + 1) }) }), plan && paginate_jsx(PlanPages, { content: content, root: root, plan: plan })] }));
+}
+// True when the measuring box has no picture still loading and the page's fonts are loaded.
+function measureSettled(el) {
+    const box = el.querySelector(".cms-measure");
+    if (box && Array.from(box.querySelectorAll("img")).some((img) => !img.complete))
+        return false;
+    const fonts = el.ownerDocument.fonts;
+    return !fonts || fonts.status === "loaded";
 }
 // The pages of a plan: bands, "every page" blocks and the planned items of each page.
 function PlanPages({ content, root, plan }) {

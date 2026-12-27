@@ -65,7 +65,7 @@ export declare const letterheadDefaults: () => Omit<LetterheadProps, "rules" | "
 export declare const rootDefaults: () => RootProps;
 export declare function resolveRoot(props: Partial<RootProps> | undefined): RootProps;
 export declare function themeVars(root: Partial<RootProps>): Record<string, string>;
-export declare function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, editing: isEditing }: SpacerProps & {
+export declare function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, style, editing: isEditing }: SpacerProps & {
     id?: string;
     editing: boolean;
 }): import("react").JSX.Element;
