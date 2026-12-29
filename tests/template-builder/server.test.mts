@@ -1,21 +1,7 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-
-// Needs the built server entry (yarn test:server builds it) and React (a peer dependency). Skipped when either is
-// missing, e.g. in a checkout without React installed.
-const require = createRequire(import.meta.url);
-const bundle = new URL("../../dist/template-builder/server.cjs", import.meta.url).pathname;
-let server: any = null;
-let why = "";
-try {
-  if (!existsSync(bundle)) why = "dist/template-builder/server.cjs is not built";
-  else server = require(bundle);
-} catch (e) {
-  why = `cannot load the server entry: ${(e as Error).message.split("\n")[0]}`;
-}
-const opts = { skip: server ? false : why };
+import { bundle, server } from "./serverEntry.mts";
 
 const design = {
   engine: "puck",
@@ -48,7 +34,7 @@ const design = {
 };
 const values = { "order.number": "SO-1", "order.items": [{ "item.name": "Bolts", "item.qty": 40 }, { "item.name": "Nuts", "item.qty": 60 }] };
 
-test("renders a design to a printable HTML document without a DOM", opts, () => {
+test("renders a design to a printable HTML document without a DOM", () => {
   assert.equal(typeof (globalThis as any).document, "undefined");
   assert.equal(readFileSync(bundle, "utf8").includes("@puckeditor"), false);
   const html: string = server.renderHtml(design, values, { css: ".cms-page{}" });
@@ -64,13 +50,13 @@ test("renders a design to a printable HTML document without a DOM", opts, () => 
   assert.doesNotMatch(html, /cms-chip|data-puck/);
 });
 
-test("a fragment has no html shell; old merged-cell designs still render", opts, () => {
+test("a fragment has no html shell; old merged-cell designs still render", () => {
   const frag: string = server.renderHtml(design, values, { fragment: true });
   assert.doesNotMatch(frag, /<html/);
   assert.equal("merges" in server.migrateDesign(design).content.content[3].props.grid, false);
 });
 
-test("with a page plan, each planned page prints as one sheet with its bands", opts, () => {
+test("with a page plan, each planned page prints as one sheet with its bands", () => {
   const plan = {
     bodyEnd: 1,
     pages: [
@@ -90,7 +76,7 @@ test("with a page plan, each planned page prints as one sheet with its bands", o
   assert.match(pages[1], /Right/);
 });
 
-test("a header limited to some pages (Apply to all pages off) prints only on those pages' sheets", opts, () => {
+test("a header limited to some pages (Apply to all pages off) prints only on those pages' sheets", () => {
   const limited = structuredClone(design);
   limited.content.content[0].props.rules = { print_on: "every", pages: [1] };
   const plan = {
@@ -106,7 +92,7 @@ test("a header limited to some pages (Apply to all pages off) prints only on tho
   assert.doesNotMatch(pages[1], /ACME ORDERS/);
 });
 
-test("record values are escaped, never run or re-read as tokens", opts, () => {
+test("record values are escaped, never run or re-read as tokens", () => {
   const evil = { "order.number": '<script>alert(1)</script> ${1+1} {order.number} "quoted"', "order.items": [{ "item.name": "<img src=x onerror=alert(1)>", "item.qty": 1 }] };
   const html: string = server.renderHtml(design, evil, { css: "", title: "</title><script>x()</script>" });
   assert.doesNotMatch(html, /<script>/);
@@ -116,7 +102,7 @@ test("record values are escaped, never run or re-read as tokens", opts, () => {
   assert.match(html, /&lt;\/script&gt; \$\{1\+1\} \{order\.number\} &quot;quoted&quot;/);
 });
 
-test("the CSS and the printed HTML load nothing from another domain and run no script", opts, () => {
+test("the CSS and the printed HTML load nothing from another domain and run no script", () => {
   const css = readFileSync(new URL("../../dist/template-builder/style.css", import.meta.url), "utf8");
   for (const file of ["index.mjs", "index.cjs", "server.cjs"])
     assert.doesNotMatch(readFileSync(new URL(`../../dist/template-builder/${file}`, import.meta.url), "utf8"), /@import\s+(url\()?\\?["']https?:/i, file);
@@ -129,7 +115,7 @@ test("the CSS and the printed HTML load nothing from another domain and run no s
   assert.deepEqual(urls, []);
 });
 
-test("a record picker prints only the items picked; the page setup is on the markup for the Word script", opts, () => {
+test("a record picker prints only the items picked; the page setup is on the markup for the Word script", () => {
   const picked = {
     ...design,
     content: { ...design.content, root: { props: { ...design.content.root.props, print_options: [{ id: "pick", label: "Items", type: "record_picker", source: "order.items" }] } } },
@@ -149,7 +135,7 @@ test("a record picker prints only the items picked; the page setup is on the mar
   assert.deepEqual({ paper: setup.paper, orientation: setup.orientation, margin_mm: setup.margin_mm }, { paper: "A4", orientation: "landscape", margin_mm: 10 });
 });
 
-test("the Word script for the print service has no React, no Puck and no network calls", opts, () => {
+test("the Word script for the print service has no React, no Puck and no network calls", () => {
   const js = readFileSync(new URL("../../dist/template-builder/docx-page.js", import.meta.url), "utf8");
   assert.match(js, /cmsTemplateDocx/);
   assert.doesNotMatch(js, /puckeditor|react-dom|XMLHttpRequest|\bfetch\(|WebSocket|sendBeacon/);
@@ -164,7 +150,7 @@ test("the print page for docgen's Grover carries React, no Puck, no network call
   assert.doesNotMatch(js, /puckeditor|XMLHttpRequest|\bfetch\(|WebSocket|sendBeacon|<\/script/i);
 });
 
-test("rule evaluator: every operator, AND / OR groups, missing values, unknown operators", opts, () => {
+test("rule evaluator: every operator, AND / OR groups, missing values, unknown operators", () => {
   const { evaluateCondition: c, evaluateGroup: g } = server;
   const v = { mode: "ocean", n: 12, empty: "", yes: true, word: "Yes", list: [1] };
   assert.equal(c({ key: "mode", op: "is", value: "OCEAN" }, v), true);
@@ -197,7 +183,7 @@ test("rule evaluator: every operator, AND / OR groups, missing values, unknown o
   assert.equal(c({ key: "mode", op: "is", value: "air" }, v, { mode: "air" }), true);
 });
 
-test("a column's own fill, box, padding and alignment print; the other columns keep the row's look", opts, () => {
+test("a column's own fill, box, padding and alignment print; the other columns keep the row's look", () => {
   const cols = {
     engine: "puck",
     content: {
@@ -236,7 +222,7 @@ test("a column's own fill, box, padding and alignment print; the other columns k
   assert.doesNotMatch(tds[0] + tds[2], /background|border:/);
 });
 
-test("a several-lines text option prints with its line breaks", opts, () => {
+test("a several-lines text option prints with its line breaks", () => {
   const ml = {
     engine: "puck",
     engine_version: "0.23.0",
@@ -250,7 +236,7 @@ test("a several-lines text option prints with its line breaks", opts, () => {
   assert.match(server.renderHtml(ml, {}, { css: "", fragment: true, printOptions: { to: "Customs\nMundra" } }), /Customs\nMundra/);
 });
 
-test("a text size set with the px slider prints in px, in blocks and table cells; presets stay relative", opts, () => {
+test("a text size set with the px slider prints in px, in blocks and table cells; presets stay relative", () => {
   const sized = {
     engine: "puck",
     engine_version: "0.23.0",
@@ -280,7 +266,7 @@ test("a text size set with the px slider prints in px, in blocks and table cells
   assert.match(html, /font-size:15px[^>]*>[\s\S]*?Cell/);
 });
 
-test("a transposed table set to hide empty lines leaves out a cell's lines whose fields are all empty", opts, () => {
+test("a transposed table set to hide empty lines leaves out a cell's lines whose fields are all empty", () => {
   const compare = {
     engine: "puck",
     engine_version: "0.23.0",
@@ -314,7 +300,7 @@ const withContent = (content: unknown[], root: Record<string, unknown> = {}) => 
   content: { root: { props: { paper: "A4", orientation: "portrait", margin_mm: 12, ...root } }, content },
 });
 
-test("root props cannot break out of the page CSS", opts, () => {
+test("root props cannot break out of the page CSS", () => {
   const d = withContent([], { margin_mm: "0mm}</style><img src=x onerror=alert(1)><style>", paper: "constructor", font: "x;}</style><b>", accent: "red;}</style><i>" });
   const html: string = server.renderHtml(d, values);
   assert.doesNotMatch(html, /<img src=x|<b>|<i>|onerror/);
@@ -325,13 +311,13 @@ test("root props cannot break out of the page CSS", opts, () => {
 
 const secret = (permission?: string) => ({ type: "Text", props: { id: "p", text: "SECRET", style: {}, rules: permission ? { permission } : {} } });
 
-test("a block that needs a permission is left out for a user without it", opts, () => {
+test("a block that needs a permission is left out for a user without it", () => {
   const d = withContent([secret("rates.view")]);
   assert.doesNotMatch(server.renderHtml(d, {}, { fragment: true, user: { id: "u", name: "U", permissions: [] } }), /SECRET/);
   assert.match(server.renderHtml(d, {}, { fragment: true, user: { id: "u", name: "U", permissions: ["rates.view"] } }), /SECRET/);
 });
 
-test("a Letterhead from the library prints the page parts it is given", opts, () => {
+test("a Letterhead from the library prints the page parts it is given", () => {
   const lh = { type: "Letterhead", props: { id: "lh", source: "library", part_id: "lh1", divider: "none", style: {}, rules: {} } };
   const parts = { headers: [{ id: "lh1", label: "L", height_mm: 20, content: [{ type: "Text", props: { id: "pt", text: "ACME HEADER", style: {}, rules: {} } }] }], footers: [] };
   assert.doesNotMatch(server.renderHtml(withContent([lh]), {}, { fragment: true }), /ACME HEADER/);
@@ -358,18 +344,18 @@ const secondPage = { bodyEnd: 1, pages: [{ items: [{ id: "t", slice: { from: 0, 
 const hideWhen = { show_when: { match: "all", rules: [{ key: "flag", op: "is_true" }] } };
 const secondTable = (d: unknown) => "<table" + server.renderHtml(d, subValues, { plan: secondPage, fragment: true }).split("<table")[2];
 
-test("a continued page prints the repeated merged cell in its own column", opts, () => {
+test("a continued page prints the repeated merged cell in its own column", () => {
   assert.deepEqual(rowsOf(secondTable(besideTable(null)))[1], ["X2", 'rowspan="2"ITEM-A', "B2"]);
   assert.deepEqual(rowsOf(secondTable(besideTable([hideWhen, null, null])))[1], ['rowspan="2"ITEM-A', "B2"]);
 });
 
-test("a continued page leaves out the repeated merged cell of a hidden column", opts, () => {
+test("a continued page leaves out the repeated merged cell of a hidden column", () => {
   const rows = rowsOf(secondTable(besideTable([null, hideWhen, null])));
   assert.deepEqual(rows[0], ["H0", "H2"]);
   assert.deepEqual(rows[1], ["X2", "B2"]);
 });
 
-test("hide empty rows keeps the merged cell's rowspan equal to the rows left", opts, () => {
+test("hide empty rows keeps the merged cell's rowspan equal to the rows left", () => {
   const v = { "o.items": [{ "item.name": "A", "o.subs": [{ "sub.x": "X1", "sub.b": "B1" }, { "sub.x": "", "sub.b": "" }, { "sub.x": "X3", "sub.b": "B3" }] }, { "item.name": "B", "o.subs": [{ "sub.x": "Y1", "sub.b": "C1" }] }] };
   const rows = rowsOf(server.renderHtml(besideTable(null, { hide_empty_rows: true }), v, { fragment: true }));
   assert.deepEqual(rows.slice(1), [["X1", 'rowspan="2"A', "B1"], ["X3", "B3"], ["Y1", "B", "C1"]]);
@@ -389,12 +375,12 @@ const rowsTable = (extra: Record<string, unknown> = {}) =>
   ]);
 
 for (const bad of [{ a: 1 }, "x", 5, [null, 3]])
-  test(`a list value of ${JSON.stringify(bad)} prints an empty table`, opts, () => {
+  test(`a list value of ${JSON.stringify(bad)} prints an empty table`, () => {
     assert.doesNotThrow(() => server.renderHtml(rowsTable(), { "o.items": bad }, { fragment: true }));
     assert.doesNotThrow(() => server.renderHtml(rowsTable({ format: "transposed" }), { "o.items": bad }, { fragment: true }));
   });
 
-test("a transposed table applies Only where, Sort by and the row number", opts, () => {
+test("a transposed table applies Only where, Sort by and the row number", () => {
   const d = withContent([
     {
       type: "Table",
@@ -409,7 +395,7 @@ test("a transposed table applies Only where, Sort by and the row number", opts, 
   assert.deepEqual(rowsOf(server.renderHtml(d, v, { fragment: true })), [["No", "1", "2"], ["Name", "c", "a"]]);
 });
 
-test("a value path named like an object property prints nothing", opts, () => {
+test("a value path named like an object property prints nothing", () => {
   const d = withContent([{ type: "Text", props: { id: "x", text: "[{constructor}][{__proto__}]", style: {}, rules: {} } }]);
   const html: string = server.renderHtml(d, {}, { fragment: true });
   assert.doesNotMatch(html, /native code|object Object/);
@@ -418,7 +404,7 @@ test("a value path named like an object property prints nothing", opts, () => {
 const amountVar = { key: "a", label: "A", type: "amount", currency_key: "cur" };
 const num = { key: "n", label: "N", type: "number" };
 
-test("odd option and value shapes print something sensible instead of throwing", opts, () => {
+test("odd option and value shapes print something sensible instead of throwing", () => {
   assert.doesNotThrow(() => server.formatValue(1.5, num, "auto", {}, undefined, { decimals: 101 }));
   assert.doesNotThrow(() => server.formatValue(1.5, num, "auto", {}, undefined, { decimals: -1 }));
   assert.equal(server.formatValue(1.5, num, "auto", {}, undefined, { decimals: 101 }), "1.5".padEnd(2 + 20, "0"));
@@ -427,7 +413,7 @@ test("odd option and value shapes print something sensible instead of throwing",
   assert.equal(server.formatValue({ a: 1 }, num), "");
 });
 
-test("an amount converts with the record's exchange rates and prints unconverted without one", opts, () => {
+test("an amount converts with the record's exchange rates and prints unconverted without one", () => {
   const v = { cur: "USD", "company.default_currency": "INR", "company.exchange_rates": [{ "rate.currency": "USD", "rate.to_base": 80 }] };
   assert.equal(server.formatValue(10, amountVar, "auto", v, undefined, { convert: { to: "INR" } }), "INR 800.00");
   assert.equal(server.formatValue(10, amountVar, "auto", { cur: "USD" }, undefined, { convert: { to: "INR" } }), "USD 10.00");
@@ -435,7 +421,7 @@ test("an amount converts with the record's exchange rates and prints unconverted
 
 const imageDesign = (props: Record<string, unknown>) => withContent([{ type: "Image", props: { id: "i", source: "field", image_key: "pic", width_mm: 20, style: {}, rules: {}, ...props } }]);
 
-test("image addresses other than http(s) and data images print nothing", opts, () => {
+test("image addresses other than http(s) and data images print nothing", () => {
   for (const bad of ["javascript:alert(1)", "file:///etc/hosts", "//host/x.png", "x.png", "data:text/html;base64,AAAA"])
     assert.doesNotMatch(server.renderHtml(imageDesign({}), { pic: bad }, { fragment: true }), /<img/, bad);
   for (const good of ["https://example.org/a.png", "http://example.org/a.png", "data:image/png;base64,AAAA"])
@@ -445,7 +431,7 @@ test("image addresses other than http(s) and data images print nothing", opts, (
 
 const codeDesign = (kind: string) => withContent([{ type: "Qr", props: { id: "q", kind, content: "{v}", size_mm: 20, caption: "", style: {}, rules: {} } }]);
 
-test("a QR code that is too long and a barcode with unsupported characters print nothing instead of failing", opts, () => {
+test("a QR code that is too long and a barcode with unsupported characters print nothing instead of failing", () => {
   assert.doesNotThrow(() => server.renderHtml(codeDesign("qr"), { v: "x".repeat(3000) }, { fragment: true }));
   assert.match(server.renderHtml(codeDesign("qr"), { v: "x".repeat(3000) }, { fragment: true }), /too long for a QR code/);
   assert.match(server.renderHtml(codeDesign("barcode"), { v: "é" }, { fragment: true }), /Code 128 can hold only/);
@@ -455,20 +441,20 @@ test("a QR code that is too long and a barcode with unsupported characters print
 
 const designOf = (content: unknown[], root: Record<string, unknown> = {}) => ({ root: { props: root }, content, zones: {} });
 
-test("the fields a design uses include a table's carry field and the required fields", opts, () => {
+test("the fields a design uses include a table's carry field and the required fields", () => {
   const used = server.variablesUsed(
     designOf([{ type: "Table", props: { id: "t", carry_field: "line.amount", grid: { rows: [{ cells: ["{line.name}"] }] } } }], { required_keys: ["order.number"] })
   );
   assert.deepEqual(used, ["line.amount", "line.name", "order.number"]);
 });
 
-test("a conversion in any case or spacing asks for the company's rates and base currency", opts, () => {
+test("a conversion in any case or spacing asks for the company's rates and base currency", () => {
   const used: string[] = server.variablesUsed(designOf([{ type: "Text", props: { id: "x", text: '{=CONVERT (order.total, "USD", "INR")}' } }]));
   assert.ok(used.includes("order.total"));
   assert.ok(used.includes("company.exchange_rates") && used.includes("company.default_currency"), used.join(","));
 });
 
-test("restricted fields stay hidden in images, signatures, terms, lookups, group headings, totals and fallback text", opts, () => {
+test("restricted fields stay hidden in images, signatures, terms, lookups, group headings, totals and fallback text", () => {
   const vars = [
     {
       label: "Order",
@@ -508,7 +494,7 @@ test("restricted fields stay hidden in images, signatures, terms, lookups, group
   for (const shown of ["TOPLOGO", "TOPSIGN", "TOPTERMS", "4242"]) assert.match(allowed, new RegExp(shown), shown);
 });
 
-test("a table cell's number options apply to a formula's result", opts, () => {
+test("a table cell's number options apply to a formula's result", () => {
   const d = {
     engine: "puck",
     engine_version: "0.23.0",
@@ -529,7 +515,7 @@ test("a table cell's number options apply to a formula's result", opts, () => {
   assert.deepEqual(cells, ["", "2.500"]);
 });
 
-test("a collapsing spacer looks at the next block in its own column and at the block's permission; its style prints", opts, () => {
+test("a collapsing spacer looks at the next block in its own column and at the block's permission; its style prints", () => {
   const spacer = (id: string, extra: Record<string, unknown> = {}) => ({ type: "Spacer", props: { ...server.componentDefaults("Spacer"), id, height_mm: 7, collapse_if_next_hidden: true, ...extra } });
   const hiddenByRule = { type: "Text", props: { id: "h", text: "H", rules: { show_when: { match: "all", rules: [{ key: "order.number", op: "is_empty" }] } } } };
   const needsRight = { type: "Text", props: { id: "r", text: "R", rules: { permission: "rates.view" } } };
@@ -548,7 +534,7 @@ test("a collapsing spacer looks at the next block in its own column and at the b
   assert.match(html, /background:#eeeeee/);
 });
 
-test("two record pickers on one list keep the items both picked, by position in the record's list", opts, () => {
+test("two record pickers on one list keep the items both picked, by position in the record's list", () => {
   const options = [
     { id: "a", type: "record_picker", label: "A", source: "order.items" },
     { id: "b", type: "record_picker", label: "B", source: "order.items" },
@@ -557,7 +543,7 @@ test("two record pickers on one list keep the items both picked, by position in 
   assert.deepEqual(out["order.items"], ["B"]);
 });
 
-test("only {page} and {pages} become page-number fields", opts, () => {
+test("only {page} and {pages} become page-number fields", () => {
   const d = { engine: "puck", engine_version: "0.23.0", content: designOf([{ type: "PageNo", props: { ...server.componentDefaults("PageNo"), id: "pn", text: "constructor {page}" } }]) };
   const html: string = server.renderHtml(d, {}, { fragment: true });
   assert.equal((html.match(/data-cms-field=/g) || []).length, 1);

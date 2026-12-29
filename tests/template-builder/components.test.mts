@@ -1,21 +1,10 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import test from "node:test";
+import { server } from "./serverEntry.mts";
 
 // Every component, as a new block with its default settings, rendered by the server entry with neutral sample
 // values. The HTML is compared with the stored snapshot; UPDATE_SNAPSHOTS=1 writes new ones after a deliberate change.
-const require = createRequire(import.meta.url);
-const bundle = new URL("../../dist/template-builder/server.cjs", import.meta.url).pathname;
-let server: any = null;
-let why = "";
-try {
-  if (!existsSync(bundle)) why = "dist/template-builder/server.cjs is not built";
-  else server = require(bundle);
-} catch (e) {
-  why = `cannot load the server entry: ${(e as Error).message.split("\n")[0]}`;
-}
-const opts = { skip: server ? false : why };
 const SNAP = new URL("./__snapshots__/components.json", import.meta.url).pathname;
 
 const values = { "order.number": "SO-1", "order.date": "2026-01-15", "order.total": 1250.5, "order.items": [{ "item.name": "Bolts", "item.qty": 40 }] };
@@ -27,7 +16,7 @@ function render(type: string): string {
   return server.renderHtml(design, values, { fragment: true }).replace(/:r[0-9a-z]+:/g, ":r:");
 }
 
-test("every component renders without errors and matches its snapshot", opts, () => {
+test("every component renders without errors and matches its snapshot", () => {
   const stored: Record<string, string> = existsSync(SNAP) ? JSON.parse(readFileSync(SNAP, "utf8")) : {};
   const now: Record<string, string> = {};
   for (const type of server.COMPONENT_TYPES as string[]) {
