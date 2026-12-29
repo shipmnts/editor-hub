@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { amountInWords, amountInWordsIntl, evaluateFormula, formulaFunctions, formulaRefs } from "../../src/template-builder/formula.ts";
+import { amountInWords, amountInWordsIntl, evaluateFormula, fieldLabels, formulaFunctions, formulaRefs } from "../../src/template-builder/formula.ts";
 
 const scope = (values: Record<string, unknown>) => ({ values, listOf: (k: string) => (k.startsWith("charge.") ? "charges" : undefined) });
 
@@ -72,4 +72,13 @@ test("amounts in words round to paise / cents before splitting, so the whole amo
 test("lookup() reads its quoted match and value fields, so they count as fields the formula uses", () => {
   assert.deepEqual(formulaRefs('lookup(rows, "code", "A", "secret")'), ["rows", "code", "secret"]);
   assert.deepEqual(formulaFunctions('CONVERT (x, "USD", "INR") + round(y, 2)'), ["convert", "round"]);
+});
+
+test("a formula shows its fields' labels, and a very long word does not slow it down", () => {
+  const labels: Record<string, string> = { "order.total": "Total", total: "never used" };
+  assert.equal(fieldLabels("round(order.total * 2, 1) + total + other.key", (k) => labels[k]), "round(Total * 2, 1) + total + other.key");
+  const long = "A".repeat(200_000);
+  const started = performance.now();
+  assert.equal(fieldLabels(long, () => undefined), long);
+  assert.ok(performance.now() - started < 1000);
 });

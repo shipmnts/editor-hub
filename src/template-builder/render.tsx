@@ -1,7 +1,7 @@
 import type { TableEdit } from "./grid";
 import type { FormatOptions } from "./formats";
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
-import { evaluateFormula, formulaFunctions, formulaRefs } from "./formula";
+import { evaluateFormula, fieldLabels, formulaFunctions, formulaRefs } from "./formula";
 import type { CmsComponentData, CmsPagePart, CmsPreviewUser, CmsValues } from "./types";
 import {
   describeGroup,
@@ -151,7 +151,7 @@ export function listOf(index: VariableIndex) {
 
 export function FormulaChip({ expr }: { expr: string }) {
   const { index } = useRenderState();
-  const pretty = expr.replace(/[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_.]+/g, (k) => index[k]?.label ?? k);
+  const pretty = fieldLabels(expr, (k) => index[k]?.label);
   return (
     <span className="cms-chip cms-chip--formula" title={`= ${expr}`}>
       = {pretty}

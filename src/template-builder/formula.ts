@@ -279,6 +279,12 @@ export function evaluateFormula(src: string, scope: FormulaScope): { value: unkn
   }
 }
 
+// The formula with its fields' labels, for showing it. Every word is matched, with or without a dot, so a long one is
+// read only once.
+export function fieldLabels(src: string, labelOf: (key: string) => string | undefined): string {
+  return src.replace(/[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_.]+)?/g, (k) => (k.includes(".") && labelOf(k)) || k);
+}
+
 export function formulaRefs(src: string): string[] {
   const refs: string[] = [];
   try {
