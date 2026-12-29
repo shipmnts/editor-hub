@@ -1250,6 +1250,16 @@ export function RootPanel({
                 ]}
               />
             </Row>
+            <Row label="Formula numbers" hint="Commas in a formula's result that has no format of its own.">
+              <Seg
+                value={root.number_grouping ?? "indian"}
+                onChange={(number_grouping) => set({ number_grouping })}
+                options={[
+                  { value: "indian", label: "12,34,567" },
+                  { value: "international", label: "1,234,567" },
+                ]}
+              />
+            </Row>
             <Row label="Guides" hint="Margins and page edges on the canvas while you edit. They never print.">
               <label className="cms-toggle">
                 <input type="checkbox" checked={guides} onChange={(e) => onGuides(e.target.checked)} />

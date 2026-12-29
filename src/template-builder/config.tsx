@@ -56,7 +56,7 @@ import {
   type ColumnStyle,
 } from "./columns";
 import type { CmsComponentData, CmsPrintOption } from "./types";
-import { componentVariables, evaluateGroup, isEmpty, type Rules } from "./values";
+import { componentVariables, evaluateGroup, isEmpty, type NumberGrouping, type Rules } from "./values";
 
 export type SpacerProps = { height_mm: number; collapse_if_next_hidden?: boolean; rules?: Rules; style?: BlockStyle };
 export type PageBreakProps = { rules?: Rules; style?: BlockStyle };
@@ -97,6 +97,8 @@ export type RootProps = {
   accent: string;
   box_border: "thin" | "normal" | "thick" | "none";
   height_mm?: number;
+  // How a formula's number is grouped when it has no format of its own: 12,34,567 or 1,234,567.
+  number_grouping?: NumberGrouping;
 };
 
 export { PAPER_MM, pageSize };
@@ -188,6 +190,7 @@ export function resolveRoot(props: Partial<RootProps> | undefined): RootProps {
     font: typeof base.font === "string" && SAFE_FONT.test(base.font) ? base.font : base.font === "" ? "" : d.font,
     accent: typeof base.accent === "string" && SAFE_COLOR.test(base.accent.trim()) ? base.accent.trim() : d.accent,
     box_border: has(BORDER_PT, base.box_border) ? base.box_border : d.box_border,
+    number_grouping: base.number_grouping === "international" ? "international" : "indian",
     print_options: Array.isArray(base.print_options) ? base.print_options : [],
     ...(base.height_mm === undefined ? {} : { height_mm: finite(base.height_mm, 0, 0, 2000) }),
   };

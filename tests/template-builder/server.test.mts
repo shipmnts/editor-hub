@@ -549,3 +549,11 @@ test("only {page} and {pages} become page-number fields", () => {
   assert.equal((html.match(/data-cms-field=/g) || []).length, 1);
   assert.match(html.replace(/<[^>]+>/g, ""), /constructor 1/);
 });
+
+test("a formula's number without a format follows the template's number grouping", () => {
+  const print = (root: Record<string, unknown>) =>
+    server.renderHtml({ ...design, content: designOf([{ type: "Text", props: { id: "x", text: "{=n.a + 0}", style: {}, rules: {} } }], root) }, { "n.a": 1234567 }, { fragment: true });
+  assert.match(print({}), /12,34,567/);
+  assert.match(print({ number_grouping: "indian" }), /12,34,567/);
+  assert.match(print({ number_grouping: "international" }), /1,234,567/);
+});

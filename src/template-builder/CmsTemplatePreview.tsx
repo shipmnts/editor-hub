@@ -17,8 +17,8 @@ export function CmsTemplatePreview({ value: saved, assets, values, variables, pr
     const options = { ...optionDefaults(root.print_options), ...printOptions };
     const base = values ?? exampleValues(index);
     const withOptions = applyPrintOptions(base, root.print_options ?? [], options);
-    return { mode: "values", values: withOptions, index, invalid: [], user, assets: assetMap(assets), parts: pageParts ? cleanDesign(pageParts) : EMPTY_PARTS, content: value.content.content };
-  }, [values, variables, printOptions, pageParts, user, assets, value, root.print_options]);
+    return { mode: "values", values: withOptions, index, invalid: [], user, assets: assetMap(assets), parts: pageParts ? cleanDesign(pageParts) : EMPTY_PARTS, content: value.content.content, grouping: root.number_grouping };
+  }, [values, variables, printOptions, pageParts, user, assets, value, root.print_options, root.number_grouping]);
   return (
     <RenderContext.Provider value={state}>
       <PagedView content={value.content.content} root={root} onPlan={onPlan} />

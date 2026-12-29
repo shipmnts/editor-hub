@@ -66,6 +66,7 @@ export function renderHtml(design: CmsDesign, values: CmsValues, options: Render
     page: { number: 1, total: 1 },
     printable_mm: width - root.margin_mm * 2,
     base_pt: root.base_pt,
+    grouping: root.number_grouping,
   };
   const printOn = (c: CmsComponentData) => ((c.props.rules || {}) as Rules).print_on ?? "once";
   const flow = content.filter((c) => !BAND_TYPES.includes(c.type) && !PINNED_TYPES.includes(c.type));

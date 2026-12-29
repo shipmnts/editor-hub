@@ -265,9 +265,11 @@ function formatOne(raw: unknown, variable: VariableEntry | undefined, format: Va
   return applyCase(out, opts.case);
 }
 
-export function formatFormulaResult(value: unknown): string {
+export type NumberGrouping = "indian" | "international";
+
+export function formatFormulaResult(value: unknown, grouping: NumberGrouping = "indian"): string {
   if (value === null || value === undefined) return "";
-  if (typeof value === "number") return value.toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
+  if (typeof value === "number") return value.toLocaleString(grouping === "international" ? "en-US" : "en-IN", { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return String(value);
 }

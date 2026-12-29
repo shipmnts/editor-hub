@@ -1181,8 +1181,8 @@ export function CmsTemplateBuilder({
     [assetSource]
   );
   const renderState = useMemo<RenderState>(
-    () => ({ mode: mode2, values: mode2 === "names" ? {} : values, index, invalid, user, parts: pageParts, content: data.content, guides, required: requiredKeys, assets: assetUrls }),
-    [mode2, values, index, invalid, user, pageParts, data.content, guides, requiredKeys, assetUrls]
+    () => ({ mode: mode2, values: mode2 === "names" ? {} : values, index, invalid, user, parts: pageParts, content: data.content, guides, required: requiredKeys, assets: assetUrls, grouping: root.number_grouping }),
+    [mode2, values, index, invalid, user, pageParts, data.content, guides, requiredKeys, assetUrls, root.number_grouping]
   );
   const letterHead = String(printOptions.find((o) => o.type === "letter_head") ? optionValues[printOptions.find((o) => o.type === "letter_head")!.id] ?? "" : "");
   const landscape = printOptions.some((o) => o.type === "landscape" && !!optionValues[o.id]);
