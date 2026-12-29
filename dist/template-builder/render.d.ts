@@ -2,7 +2,7 @@ import type { TableEdit } from "./grid";
 import type { FormatOptions } from "./formats";
 import { type CSSProperties, type ReactNode } from "react";
 import type { CmsComponentData, CmsPagePart, CmsPreviewUser, CmsValues } from "./types";
-import { type RenderMode, type Rules, type ValueFormat, type VariableIndex } from "./values";
+import { type NumberGrouping, type RenderMode, type Rules, type ValueFormat, type VariableIndex } from "./values";
 export type TableSlice = {
     from: number;
     to: number;
@@ -38,6 +38,7 @@ export type RenderState = {
     printable_mm?: number;
     base_pt?: number;
     assets?: Record<string, string>;
+    grouping?: NumberGrouping;
     required?: string[];
 };
 export type CanvasApi = {

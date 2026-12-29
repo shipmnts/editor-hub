@@ -35,6 +35,7 @@ export declare function evaluateFormula(src: string, scope: FormulaScope): {
     value: unknown;
     error?: string;
 };
+export declare function fieldLabels(src: string, labelOf: (key: string) => string | undefined): string;
 export declare function formulaRefs(src: string): string[];
 export declare function formulaFunctions(src: string): string[];
 export declare function amountInWords(amount: number): string;

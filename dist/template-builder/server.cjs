@@ -2393,6 +2393,7 @@ __webpack_require__.r(__webpack_exports__);
 __webpack_require__.d(__webpack_exports__, {
   COMPONENT_TYPES: () => (/* binding */ COMPONENT_TYPES),
   PUCK_VERSION: () => (/* reexport */ (/* inlined export .PUCK_VERSION */"0.23.0")),
+  SCHEMA_VERSION: () => (/* reexport */ (/* inlined export .SCHEMA_VERSION */1)),
   amountInWords: () => (/* reexport */ amountInWords),
   applyPrintOptions: () => (/* reexport */ applyPrintOptions),
   assetsUsed: () => (/* reexport */ assetsUsed),
@@ -2421,6 +2422,21 @@ module.exports = require("path");
 const external_react_namespaceObject = require("react");
 ;// external "react-dom/server"
 const server_namespaceObject = require("react-dom/server");
+;// ./src/template-builder/version.ts
+const PUCK_VERSION = "0.23.0";
+// Raise it when a design can hold something an older renderer would leave out or print wrongly (a new block, a new
+// setting that changes the print). The builder and the print service install this package separately.
+const SCHEMA_VERSION = 1;
+// Designs saved before schema_version existed are version 1.
+const schemaOf = (design) => Number(design?.schema_version) || 1;
+// The version to save with a design: an older builder never marks a newer design as its own.
+const schemaToSave = (opened) => Math.max(SCHEMA_VERSION, schemaOf(opened));
+function assertRenderable(design) {
+    const schema = schemaOf(design);
+    if (schema > SCHEMA_VERSION)
+        throw new Error(`This template was made with a newer builder (design version ${schema}) than this renderer supports (${SCHEMA_VERSION}); update editor-hub where it prints`);
+}
+
 ;// external "react/jsx-runtime"
 const jsx_runtime_namespaceObject = require("react/jsx-runtime");
 ;// ./src/template-builder/pages.ts
@@ -3306,6 +3322,11 @@ function evaluateFormula(src, scope) {
         return { value: null, error: e.message };
     }
 }
+// The formula with its fields' labels, for showing it. Every word is matched, with or without a dot, so a long one is
+// read only once.
+function fieldLabels(src, labelOf) {
+    return src.replace(/[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_.]+)?/g, (k) => (k.includes(".") && labelOf(k)) || k);
+}
 function formulaRefs(src) {
     const refs = [];
     try {
@@ -3792,11 +3813,11 @@ function formatOne(raw, variable, format, values, item, opts) {
     })();
     return applyCase(out, opts.case);
 }
-function formatFormulaResult(value) {
+function formatFormulaResult(value, grouping = "indian") {
     if (value === null || value === undefined)
         return "";
     if (typeof value === "number")
-        return value.toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
+        return value.toLocaleString(grouping === "international" ? "en-US" : "en-IN", { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
     if (typeof value === "boolean")
         return value ? "Yes" : "No";
     return String(value);
@@ -4048,7 +4069,7 @@ function listOf(index) {
 }
 function FormulaChip({ expr }) {
     const { index } = useRenderState();
-    const pretty = expr.replace(/[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9_.]+/g, (k) => index[k]?.label ?? k);
+    const pretty = fieldLabels(expr, (k) => index[k]?.label);
     return ((0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-chip cms-chip--formula", title: `= ${expr}`, children: ["= ", pretty] }));
 }
 function TokenText({ text, item, format, options, mask = "mask", values: scope, }) {
@@ -4073,8 +4094,8 @@ function TokenText({ text, item, format, options, mask = "mask", values: scope, 
                     return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(value, index[refs[0]], format, values, item, options) }, i);
                 // A number with its own format or options (decimals, how zero prints) uses them; otherwise the plain default.
                 if (typeof value === "number" && ((format && format !== "auto") || (options && Object.keys(options).length)))
-                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(value, undefined, format && format !== "auto" ? format : "number", values, item, options) }, i);
-                return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatFormulaResult(value) }, i);
+                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(value, undefined, format && format !== "auto" ? format : state.grouping === "international" ? "number_intl" : "number", values, item, options) }, i);
+                return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatFormulaResult(value, state.grouping) }, i);
             }
             if (mode === "names")
                 return (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: part.key }, i);
@@ -4891,7 +4912,7 @@ function resolveText(text, state, item) {
                 return `[= ${part.expr}]`;
             if (formulaRefs(part.expr).some((k) => !canSee(state, k)))
                 return "Ø";
-            return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) }).value);
+            return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) }).value, state.grouping);
         }
         if (mode === "names")
             return `[${index[part.key]?.label ?? part.key}]`;
@@ -6722,6 +6743,7 @@ function resolveRoot(props) {
         font: typeof base.font === "string" && SAFE_FONT.test(base.font) ? base.font : base.font === "" ? "" : d.font,
         accent: typeof base.accent === "string" && SAFE_COLOR.test(base.accent.trim()) ? base.accent.trim() : d.accent,
         box_border: has(BORDER_PT, base.box_border) ? base.box_border : d.box_border,
+        number_grouping: base.number_grouping === "international" ? "international" : "indian",
         print_options: Array.isArray(base.print_options) ? base.print_options : [],
         ...(base.height_mm === undefined ? {} : { height_mm: finite(base.height_mm, 0, 0, 2000) }),
     };
@@ -7741,6 +7763,7 @@ function PlanPages({ content, root, plan }) {
 
 
 
+
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 function defaultCss() {
     try {
@@ -7759,6 +7782,7 @@ function migrateDesign(design) {
     return { ...design, content: normalizeDesign(design.content) };
 }
 function renderHtml(design, values, options = {}) {
+    assertRenderable(design);
     const data = cleanDesign(migrateDesign(design).content);
     const root = resolveRoot(data.root?.props);
     const content = (data.content || []);
@@ -7779,6 +7803,7 @@ function renderHtml(design, values, options = {}) {
         page: { number: 1, total: 1 },
         printable_mm: width - root.margin_mm * 2,
         base_pt: root.base_pt,
+        grouping: root.number_grouping,
     };
     const printOn = (c) => (c.props.rules || {}).print_on ?? "once";
     const flow = content.filter((c) => !BAND_TYPES.includes(c.type) && !PINNED_TYPES.includes(c.type));

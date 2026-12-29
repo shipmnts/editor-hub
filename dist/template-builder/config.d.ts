@@ -6,7 +6,7 @@ import { type BlockStyle } from "./render";
 import { type TableProps } from "./table";
 import { type ColumnsProps } from "./columns";
 import type { CmsComponentData, CmsPrintOption } from "./types";
-import { type Rules } from "./values";
+import { type NumberGrouping, type Rules } from "./values";
 export type SpacerProps = {
     height_mm: number;
     collapse_if_next_hidden?: boolean;
@@ -56,6 +56,7 @@ export type RootProps = {
     accent: string;
     box_border: "thin" | "normal" | "thick" | "none";
     height_mm?: number;
+    number_grouping?: NumberGrouping;
 };
 export { PAPER_MM, pageSize };
 export declare const COMPONENT_LABELS: Record<string, string>;

@@ -17,7 +17,7 @@ export type RenderHtmlOptions = {
 };
 export declare function migrateDesign(design: CmsDesign): CmsDesign;
 export declare function renderHtml(design: CmsDesign, values: CmsValues, options?: RenderHtmlOptions): string;
-export { PUCK_VERSION } from "./version";
+export { PUCK_VERSION, SCHEMA_VERSION } from "./version";
 export { variablesUsed } from "./values";
 export { evaluateCondition, evaluateGroup, formatValue, applyPrintOptions } from "./values";
 export { planPages } from "./pager";

@@ -17,6 +17,7 @@ export type CmsDesignContent = {
 export type CmsDesign = {
     engine: "puck";
     engine_version: string;
+    schema_version?: number;
     content: CmsDesignContent;
 };
 export type CmsVariableType = "text" | "multiline" | "html" | "number" | "amount" | "currency" | "percentage" | "date" | "datetime" | "boolean" | "image_url" | "list";

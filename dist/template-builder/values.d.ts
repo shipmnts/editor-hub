@@ -52,7 +52,8 @@ export { BASE_CURRENCY_KEY, RATES_KEY };
 export declare const ratesOf: (values: CmsValues) => import("./formats").Rates;
 export declare const converterFor: (values: CmsValues) => (amount: number, from: string, to: string) => number | null;
 export declare function formatValue(raw: unknown, variable: VariableEntry | undefined, format?: ValueFormat, values?: CmsValues, item?: CmsValues, opts?: FormatOptions): string;
-export declare function formatFormulaResult(value: unknown): string;
+export type NumberGrouping = "indian" | "international";
+export declare function formatFormulaResult(value: unknown, grouping?: NumberGrouping): string;
 export type TextPart = {
     kind: "text";
     text: string;
