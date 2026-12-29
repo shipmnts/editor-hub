@@ -17,6 +17,7 @@
 import { createRoot } from "react-dom/client";
 import { CmsTemplatePreview } from "./CmsTemplatePreview";
 import { renderHtml } from "./server";
+import { assertRenderable } from "./version";
 import { measureSettled, type CmsPagePlan } from "./paginate";
 import type { CmsAsset } from "./assets";
 import type { CmsDesign, CmsPagePart, CmsPreviewUser, CmsValues, CmsVariableGroup } from "./types";
@@ -58,6 +59,7 @@ function start(win: PrintWindow) {
   const doc = win.document;
   const input = JSON.parse(doc.getElementById("cms-input")?.textContent || "null") as PrintInput | null;
   if (!input?.design?.content) throw new Error("No print input: the page needs <script id=\"cms-input\"> with a design");
+  assertRenderable(input.design);
   const css = doc.getElementById("cms-css")?.textContent || "";
   const user = input.user ?? NO_USER;
   const holder = doc.createElement("div");

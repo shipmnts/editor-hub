@@ -2,6 +2,7 @@
 // Node has no layout, so the pages flow (Chrome breaks them) unless `plan`, the pages a browser measured, is passed.
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { assertRenderable } from "./version";
 import { BAND_TYPES, Bands, builderConfig, PinnedLayer, PINNED_TYPES, pageSize, resolveRoot, StaticBlock, themeVars, type RootProps } from "./config";
 import { normalizeDesign } from "./grid";
 import { EMPTY_PARTS, RenderContext, type RenderState } from "./render";
@@ -46,6 +47,7 @@ export function migrateDesign(design: CmsDesign): CmsDesign {
 }
 
 export function renderHtml(design: CmsDesign, values: CmsValues, options: RenderHtmlOptions = {}): string {
+  assertRenderable(design);
   const data = cleanDesign(migrateDesign(design).content);
   const root = resolveRoot(data.root?.props as Partial<RootProps>);
   const content = (data.content || []) as CmsComponentData[];
@@ -105,7 +107,7 @@ export function renderHtml(design: CmsDesign, values: CmsValues, options: Render
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(options.title ?? "Document")}</title><style>${css}\n${pageCss}</style></head><body>${markup}</body></html>`;
 }
 
-export { PUCK_VERSION } from "./version";
+export { PUCK_VERSION, SCHEMA_VERSION } from "./version";
 export { variablesUsed } from "./values";
 // The rule evaluator and value formatting the builder uses, for a service that decides visibility before rendering.
 export { evaluateCondition, evaluateGroup, formatValue, applyPrintOptions } from "./values";

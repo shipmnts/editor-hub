@@ -17,6 +17,8 @@ export type CmsDesignContent = {
 export type CmsDesign = {
   engine: "puck";
   engine_version: string;
+  // See SCHEMA_VERSION in version.ts.
+  schema_version?: number;
   content: CmsDesignContent;
 };
 

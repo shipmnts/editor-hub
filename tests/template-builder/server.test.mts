@@ -557,3 +557,10 @@ test("a formula's number without a format follows the template's number grouping
   assert.match(print({ number_grouping: "indian" }), /12,34,567/);
   assert.match(print({ number_grouping: "international" }), /1,234,567/);
 });
+
+test("a design from a newer builder is refused, one without a version prints", () => {
+  const hello = { ...design, content: designOf([{ type: "Text", props: { id: "x", text: "Hello", style: {}, rules: {} } }]) };
+  assert.match(server.renderHtml(hello, {}, { fragment: true }), /Hello/);
+  assert.match(server.renderHtml({ ...hello, schema_version: server.SCHEMA_VERSION }, {}, { fragment: true }), /Hello/);
+  assert.throws(() => server.renderHtml({ ...hello, schema_version: server.SCHEMA_VERSION + 1 }, {}), /newer builder/);
+});

@@ -13,7 +13,7 @@ import { canvasSheets, cellFocus, columnFocus } from "./cellFocus";
 import { TableBarExtras } from "./tableBar";
 import { tableDefaults, type TableProps } from "./table";
 import { UiContext, uiState, useUi } from "./ui";
-import { PUCK_VERSION } from "./version";
+import { PUCK_VERSION, schemaToSave } from "./version";
 import { COLUMN_SLOTS, COLUMN_TYPES, columnPercents, equalWidths, insertColumn, isColumns, removeColumn, rowLike, type ColumnsProps } from "./columns";
 import { assetsUsed, type CmsAsset } from "./assets";
 import { applyTableEdit, normalizeDesign, spanCells, type TableEdit } from "./grid";
@@ -1199,14 +1199,15 @@ export function CmsTemplateBuilder({
     [groups, systemVariables, index, readOnly, previewUsers, pageParts, letterheads, applicable, notApplicableUsed, assetList, upload, basePt]
   );
 
+  const [schema] = useState(() => schemaToSave(value));
   const handleChange = useCallback(
     (next: Data) => {
       const content = next as unknown as CmsDesignContent;
       setData(content);
       const keys = withDependencies(variablesUsed(content), index);
-      onChange({ engine: "puck", engine_version: PUCK_VERSION, content }, { variablesUsed: keys, assetIds: assetsUsed(content) });
+      onChange({ engine: "puck", engine_version: PUCK_VERSION, schema_version: schema, content }, { variablesUsed: keys, assetIds: assetsUsed(content) });
     },
-    [onChange, index]
+    [onChange, index, schema]
   );
 
   const recordBlock =

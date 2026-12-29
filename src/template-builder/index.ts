@@ -1,6 +1,6 @@
 export { CmsTemplateBuilder } from "./CmsTemplateBuilder";
 export { CmsTemplatePreview } from "./CmsTemplatePreview";
-export { PUCK_VERSION } from "./version";
+export { PUCK_VERSION, SCHEMA_VERSION } from "./version";
 export { variablesUsed } from "./values";
 export { amountInWords, evaluateFormula } from "./formula";
 export type { CmsAsset, CmsAssetSource } from "./assets";
