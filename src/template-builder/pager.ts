@@ -139,7 +139,9 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
   const lastIndex = pages.length - 1;
   const lastBands =
     bands(bandCase(lastIndex, pages.length + (annexes.length ? 1 : 0)), designPage) - bands(lastIndex === 0 ? "first" : "middle", designPage);
-  if (sum(last) + Math.max(0, lastBands) > left + 0.5) newPage();
+  const lastRoom = sum(last) + Math.max(0, lastBands);
+  // Nothing to place needs no page, also when an over-long block left the page over-full (left below 0).
+  if (lastRoom > 0 && lastRoom > left + 0.5) newPage();
   const bodyEnd = pages.length - 1;
   // Each annexure starts on a new page after the document, with its heading, and runs on like any long table.
   annexes.forEach(({ b, letter, from }) => {
@@ -148,7 +150,8 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
   });
   // The annexures were placed with middle-page room, but the final page prints the last-page bands: when they do not
   // fit under the last annexure rows, the bands get a page of their own.
-  if (annexes.length && bands("last", designPage) - bands("middle", designPage) > left + 0.5) newPage();
+  const annexBands = bands("last", designPage) - bands("middle", designPage);
+  if (annexes.length && annexBands > 0 && annexBands > left + 0.5) newPage();
   return { pages, bodyEnd };
 
   // Places a table, split between rows across pages. annexLetterOf: as an annexure (its own measured box);

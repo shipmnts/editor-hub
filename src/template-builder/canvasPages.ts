@@ -96,16 +96,19 @@ export function layoutCanvasPages(input: CanvasPagesInput): CanvasPages {
   // Page 1's header is part of the flow; later pages keep its space free at the top (the header prints there).
   const capacity = () => usable - bandH("Footer", design) - (pageNo ? bandH("Header", design) : 0);
   let left = capacity();
+  // The room the sheet started with, so a header above the first block does not count as a block placed on it.
+  let room = left;
   // The first block after a Page break starts its sheet even though the break's marker sits above it, so a block
   // taller than a page stays on its own page's sheet instead of leaving that sheet empty.
   let afterBreak = false;
   let opensSheet = false;
-  const fresh = () => opensSheet || left >= capacity() - 1;
+  const fresh = () => opensSheet || left >= room - 1;
   const newPage = (selector: string, kind: Boundary["kind"]) => {
     pageNo += 1;
     sheetDesign[pageNo] = design;
     boundaries.push({ page: pageNo, selector, kind });
     left = capacity();
+    room = left;
     opensSheet = false;
   };
   // Sheets where a Footer block sits in the flow: the block itself shows there, so no "Footer prints here" box.
@@ -116,7 +119,10 @@ export function layoutCanvasPages(input: CanvasPagesInput): CanvasPages {
     if (isBand(el)) {
       if (type === "Footer") footerSheets.add(pageNo);
       // Page 1's header sits in the flow, so it takes its room on the first sheet (capacity() leaves it out there).
-      if (type === "Header" && pageNo === 0) left -= heights[i];
+      if (type === "Header" && pageNo === 0) {
+        left -= heights[i];
+        room -= heights[i];
+      }
       return;
     }
     const h = heights[i];

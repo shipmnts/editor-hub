@@ -108,6 +108,13 @@ test("an annexure that keeps its first items in place", () => {
   assert.equal(plan.pages[1].items[0].slice?.from, 4);
 });
 
+test("a kept-together annexure or block longer than a page adds no empty page after it", () => {
+  const t = { head: 0, rows: rows(11, 100) };
+  const annex = planPages(input([table("t", { annexed: true }, { keepTogether: true })]), measures({ "t:note": 15 }, { t, "t:annex": t }));
+  assert.ok(annex.pages.every((p) => p.items.length > 0));
+  assert.equal(planPages(input([block("a")]), measures({ a: 1100 })).pages.length, 1);
+});
+
 test("last-page blocks that do not fit get a page of their own", () => {
   const plan = planPages(input([block("a"), block("sign", { printOn: "last" })]), measures({ a: 980, sign: 50 }));
   assert.equal(plan.pages.length, 2);
