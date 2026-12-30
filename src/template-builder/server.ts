@@ -16,6 +16,7 @@ export type RenderHtmlOptions = {
   variables?: CmsVariableGroup[];
   printOptions?: Record<string, unknown>;
   pageParts?: { headers: CmsPagePart[]; footers: CmsPagePart[] };
+  // Without a user, fields and blocks that need a permission are hidden.
   user?: CmsPreviewUser;
   assets?: CmsAsset[];
   // The builder's CSS (dist/template-builder/style.css); read from next to this file when not given.

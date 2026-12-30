@@ -1181,7 +1181,7 @@ export function CmsTemplateBuilder({
     [assetSource]
   );
   const renderState = useMemo<RenderState>(
-    () => ({ mode: mode2, values: mode2 === "names" ? {} : values, index, invalid, user, parts: pageParts, content: data.content, guides, required: requiredKeys, assets: assetUrls, grouping: root.number_grouping }),
+    () => ({ mode: mode2, values: mode2 === "names" ? {} : values, index, invalid, user, unrestricted: !user, parts: pageParts, content: data.content, guides, required: requiredKeys, assets: assetUrls, grouping: root.number_grouping }),
     [mode2, values, index, invalid, user, pageParts, data.content, guides, requiredKeys, assetUrls, root.number_grouping]
   );
   const letterHead = String(printOptions.find((o) => o.type === "letter_head") ? optionValues[printOptions.find((o) => o.type === "letter_head")!.id] ?? "" : "");
@@ -1294,7 +1294,7 @@ export function CmsTemplateBuilder({
                           value={userId}
                           onChange={setUserId}
                           aria-label="Preview as"
-                          options={[{ value: "", label: "Everyone" }, ...previewUsers.map((u) => ({ value: u.id, label: u.name }))]}
+                          options={[{ value: "", label: "All fields (no restrictions)" }, ...previewUsers.map((u) => ({ value: u.id, label: u.name }))]}
                         />
                       </div>
                     )}

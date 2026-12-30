@@ -2,11 +2,11 @@ import { parseRich, type Mark, type RichLine } from "./rich";
 import type { FormatOptions } from "./formats";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { Barcode, QrCode } from "./barcode";
-import { evaluateFormula, formulaRefs, listValue } from "./formula";
+import { evaluateFormula, listValue } from "./formula";
 import { safeSrc } from "./assets";
-import { Block, canSee, Chip, linesWithValues, listOf, TokenText, useRenderState, type Align, type BlockStyle, type RenderState } from "./render";
+import { Block, canSee, canSeeFormula, Chip, conditionHolds, groupHolds, linesWithValues, listOf, TokenText, useRenderState, type Align, type BlockStyle, type RenderState } from "./render";
 import type { CmsValues } from "./types";
-import { converterFor, evaluateCondition, evaluateGroup, formatFormulaResult, formatValue, isEmpty, lookup, splitTokens, type Condition, type RuleGroup, type Rules, type ValueFormat } from "./values";
+import { converterFor, formatFormulaResult, formatValue, isEmpty, lookup, splitTokens, type Condition, type RuleGroup, type Rules, type ValueFormat } from "./values";
 
 type Common = { style?: BlockStyle; rules?: Rules };
 type Editing = { editing: boolean; usedKeys: string[] };
@@ -18,7 +18,7 @@ export function resolveText(text: string, state: RenderState, item?: CmsValues):
       if (part.kind === "text") return part.text;
       if (part.kind === "formula") {
         if (mode === "names") return `[= ${part.expr}]`;
-        if (formulaRefs(part.expr).some((k) => !canSee(state, k))) return "Ø";
+        if (!canSeeFormula(state, part.expr)) return "Ø";
         return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) }).value, state.grouping);
       }
       if (mode === "names") return `[${index[part.key]?.label ?? part.key}]`;
@@ -76,8 +76,8 @@ function RichText({ text, mask }: { text: string; mask?: Rules["if_cant_see"] })
 }
 
 export function TextBlock(p: TextProps & Editing) {
-  const { mode, values } = useRenderState();
-  const text = mode === "values" && p.hide_empty_lines ? linesWithValues(p.text, values) : p.text;
+  const state = useRenderState();
+  const text = state.mode === "values" && p.hide_empty_lines ? linesWithValues(state, p.text) : p.text;
   return (
     <Block rules={p.rules} style={p.style} editing={p.editing} usedKeys={p.usedKeys}>
       <div className={`cms-text${p.rich ? " cms-text--rich" : ""}`}>{p.rich ? <RichText text={text} mask={p.rules?.if_cant_see} /> : <TokenText text={text} mask={p.rules?.if_cant_see} />}</div>
@@ -105,7 +105,7 @@ export function FieldBlock(p: FieldProps & Editing) {
   const state = useRenderState();
   const { mode, values, index } = state;
   const filled = (p.values || []).filter((v) => v.key);
-  const label = (mode === "values" && (p.label_rules || []).find((r) => r.when.key && evaluateCondition(r.when, values))?.label) || p.label;
+  const label = (mode === "values" && (p.label_rules || []).find((r) => r.when.key && conditionHolds(state, r.when))?.label) || p.label;
   let content: ReactElement | string;
   if (!filled.length) content = <span className="cms-placeholder">Pick a field</span>;
   else if (mode === "names")
@@ -122,7 +122,7 @@ export function FieldBlock(p: FieldProps & Editing) {
       </>
     );
   else {
-    const missing = filled.filter((v) => state.required?.includes(v.key) && isEmpty(lookup(values, v.key)));
+    const missing = filled.filter((v) => state.required?.includes(v.key) && canSee(state, v.key) && isEmpty(lookup(values, v.key)));
     const parts = filled
       .map((v) => {
         if (!canSee(state, v.key)) return p.rules?.if_cant_see === "blank" ? "" : "Ø";
@@ -264,8 +264,8 @@ export function DividerBlock(p: DividerProps & Editing) {
 export type CheckboxProps = Common & { label: string; ticked_when: RuleGroup; layout: "box_first" | "label_first" };
 
 export function CheckboxBlock(p: CheckboxProps & Editing) {
-  const { mode, values } = useRenderState();
-  const ticked = mode === "values" && (p.ticked_when?.rules || []).some((r) => r.key) && evaluateGroup(p.ticked_when, values);
+  const state = useRenderState();
+  const ticked = state.mode === "values" && (p.ticked_when?.rules || []).some((r) => r.key) && groupHolds(state, p.ticked_when);
   const box = <span className="cms-check__box">{ticked ? "✓" : ""}</span>;
   return (
     <Block rules={p.rules} style={p.style} editing={p.editing} usedKeys={p.usedKeys}>
@@ -481,8 +481,8 @@ export type BadgeItem = { label: string; when?: Condition };
 export type BadgesProps = Common & { items: BadgeItem[]; look: "pill" | "box" };
 
 export function BadgesBlock(p: BadgesProps & Editing) {
-  const { mode, values } = useRenderState();
-  const shown = (p.items || []).filter((b) => b.label && (mode === "names" || !b.when?.key || evaluateCondition(b.when, values)));
+  const state = useRenderState();
+  const shown = (p.items || []).filter((b) => b.label && (state.mode === "names" || !b.when?.key || conditionHolds(state, b.when)));
   if (!shown.length && !p.editing) return null;
   return (
     <Block rules={p.rules} style={p.style} editing={p.editing} usedKeys={p.usedKeys}>

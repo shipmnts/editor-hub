@@ -40,7 +40,7 @@ import {
   type TextProps,
   type WatermarkProps,
 } from "./blocks";
-import { CanvasContext, RenderContext, Block, canSee, Chip, TokenText, useRenderState, type BlockStyle, type CanvasApi } from "./render";
+import { CanvasContext, RenderContext, Block, blockShows, canSee, Chip, groupHolds, holds, TokenText, useRenderState, type BlockStyle, type CanvasApi } from "./render";
 import { CellTyping, TableBlock, tableDefaults, type TableProps } from "./table";
 import {
   COLUMN_SLOTS,
@@ -56,7 +56,7 @@ import {
   type ColumnStyle,
 } from "./columns";
 import type { CmsComponentData, CmsPrintOption } from "./types";
-import { componentVariables, evaluateGroup, isEmpty, type NumberGrouping, type Rules } from "./values";
+import { componentVariables, isEmpty, type NumberGrouping, type Rules } from "./values";
 
 export type SpacerProps = { height_mm: number; collapse_if_next_hidden?: boolean; rules?: Rules; style?: BlockStyle };
 export type PageBreakProps = { rules?: Rules; style?: BlockStyle };
@@ -226,18 +226,13 @@ function siblingsOf(list: CmsComponentData[], id: string): CmsComponentData[] | 
 
 export function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, style, editing: isEditing }: SpacerProps & { id?: string; editing: boolean }) {
   const state = useRenderState();
-  const { mode, values, user, content = [] } = state;
+  const { mode, content = [] } = state;
   if (collapse_if_next_hidden && mode === "values" && !isEditing && id) {
     const list = siblingsOf(content, id) ?? [];
     const next = list[list.findIndex((c) => c.props.id === id) + 1];
     if (next) {
-      // Hidden the same way Block hides it: its rule (unless its fallback text prints), its permission, or a field
-      // the user cannot see when it is set to hide.
-      const r = (next.props.rules || {}) as Rules;
-      const permissionOk = !r.permission || !user || user.permissions.includes(r.permission);
-      const ruleOk = !r.show_when || evaluateGroup(r.show_when, values);
-      const fieldHidden = r.if_cant_see === "hide" && componentVariables(next).some((k) => !canSee(state, k));
-      if (!permissionOk || fieldHidden || (!ruleOk && !r.otherwise)) return <></>;
+      const { visible, otherwise } = blockShows(state, next.props.rules as Rules | undefined, componentVariables(next));
+      if (!visible && !otherwise) return <></>;
     }
   }
   return (
@@ -467,16 +462,15 @@ export function StaticBlock({ component }: { component: CmsComponentData }) {
 }
 
 export function PinnedLayer({ content, page, total }: { content: CmsComponentData[]; page: number; total: number }) {
-  const { mode, values, user } = useRenderState();
+  const state = useRenderState();
   return (
     <>
       {content
         .filter((c) => PINNED_TYPES.includes(c.type))
         .filter((c) => {
           const rules = (c.props.rules || {}) as Rules;
-          if (mode === "values" && !evaluateGroup(rules.show_when, values)) return false;
-          // Pinned items are drawn outside Block, so its permission check is made here.
-          if (mode !== "names" && rules.permission && user && !user.permissions.includes(rules.permission)) return false;
+          // Pinned items are drawn outside Block, so its rule and permission checks are made here.
+          if ((state.mode === "values" && !groupHolds(state, rules.show_when)) || !holds(state, rules.permission)) return false;
           const on = rules.print_on ?? "once";
           if (on === "first" || on === "once") return page === 1;
           if (on === "last") return page === total;
@@ -536,7 +530,7 @@ function LetterheadBlock(p: LetterheadProps & { editing: boolean; usedKeys: stri
   const line = (k: LetterheadLine) => {
     const text = p[k];
     if (!show[k] || !text) return null;
-    if (mode === "values" && /\{[^{}]+\}/.test(text) && text.match(/\{([^{}=\s]+)\}/g)?.every((t) => isEmpty(values[t.slice(1, -1)]))) return null;
+    if (mode === "values" && /\{[^{}]+\}/.test(text) && text.match(/\{([^{}=\s]+)\}/g)?.every((t) => canSee(state, t.slice(1, -1)) && isEmpty(values[t.slice(1, -1)]))) return null;
     return (
       <div key={k} className={`cms-lh__${k}`}>
         <TokenText text={text} />

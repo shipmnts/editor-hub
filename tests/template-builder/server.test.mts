@@ -515,6 +515,76 @@ test("a table cell's number options apply to a formula's result", () => {
   assert.deepEqual(cells, ["", "2.500"]);
 });
 
+test("without a user, restricted fields and blocks are hidden", () => {
+  const vars = [{ label: "Order", variables: [{ key: "order.cost", label: "Cost", type: "number", permission: "rates.view" }] }];
+  const block = (type: string, props: Record<string, unknown>) => ({ type, props: { ...server.componentDefaults(type), ...props } });
+  const d = designOf([
+    block("Text", { id: "a", text: "Cost {order.cost}" }),
+    block("Text", { id: "b", text: "RESTRICTED", rules: { print_on: "once", permission: "rates.view" } }),
+    block("Watermark", { id: "w", text: "COSTCOPY", rules: { print_on: "every", permission: "rates.view" } }),
+  ]);
+  const html = (user?: unknown): string => server.renderHtml({ content: d }, { "order.cost": 4321 }, { fragment: true, variables: vars, user });
+  assert.doesNotMatch(html(), /4,321|RESTRICTED|COSTCOPY/);
+  const seen = html({ id: "u", name: "U", permissions: ["rates.view"] });
+  ["4,321", "RESTRICTED", "COSTCOPY"].forEach((s) => assert.ok(seen.includes(s), s));
+});
+
+test("a field in a restricted list needs the list's permission, and convert() the rates' permission", () => {
+  const vars = [
+    {
+      label: "Order",
+      variables: [
+        { key: "order.costs", label: "Costs", type: "list", permission: "rates.view", fields: [{ key: "cost.amount", label: "Amount", type: "number" }] },
+        { key: "company.exchange_rates", label: "Rates", type: "list", permission: "rates.view", fields: [] },
+      ],
+    },
+  ];
+  const vals = { "order.costs": [{ "cost.amount": 777 }], "company.default_currency": "INR", "company.exchange_rates": [{ "rate.currency": "USD", "rate.to_base": 83 }] };
+  const d = designOf([{ type: "Text", props: { id: "a", text: '{=sum(cost.amount)} | {=convert(1, "USD", "INR")}', rules: { print_on: "once" } } }]);
+  const html = (permissions: string[]): string => server.renderHtml({ content: d }, vals, { fragment: true, variables: vars, user: { id: "u", name: "U", permissions } });
+  assert.doesNotMatch(html([]), /777|83/);
+  assert.match(html(["rates.view"]), /777.*83/s);
+});
+
+test("rules, filters, sorting and grouping do not tell the value of a field the user cannot see", () => {
+  const vars = [
+    {
+      label: "Order",
+      variables: [
+        { key: "order.cost", label: "Cost", type: "number", permission: "rates.view" },
+        {
+          key: "order.items",
+          label: "Items",
+          type: "list",
+          fields: [
+            { key: "item.name", label: "Name", type: "text" },
+            { key: "item.cost", label: "Cost", type: "number", permission: "rates.view" },
+          ],
+        },
+      ],
+    },
+  ];
+  const rule = (key: string, op: string, value?: string) => ({ match: "all", rules: [{ key, op, value }] });
+  const table = (id: string, props: Record<string, unknown>) => ({
+    type: "Table",
+    props: { ...server.componentDefaults("Table"), id, format: "rows", header_rows: 0, repeat_list: "order.items", repeat_from: 0, repeat_to: 0, grid: { columns: 1, rows: [{ cells: ["{item.name}"] }] }, only_where: { match: "all", rules: [] }, ...props },
+  });
+  const render = (blocks: unknown[], cost: number | null, costs: number[], permissions: string[]): string =>
+    server.renderHtml({ content: designOf(blocks) }, { "order.cost": cost, "order.items": costs.map((c, i) => ({ "item.name": `Item${i}`, "item.cost": c })) }, { fragment: true, variables: vars, user: { id: "u", name: "U", permissions } });
+  const blocks = [
+    { type: "Text", props: { id: "t", text: "HIGH", rules: { print_on: "once", show_when: rule("order.cost", "greater_than", "100") } } },
+    { type: "Checkbox", props: { ...server.componentDefaults("Checkbox"), id: "c", label: "Loss", ticked_when: rule("order.cost", "is_not_empty") } },
+    { type: "Text", props: { id: "l", text: "Cost: {order.cost}\nEnd", hide_empty_lines: true, rules: { print_on: "once" } } },
+    table("f", { only_where: rule("item.cost", "greater_than", "5") }),
+    table("s", { sort_by: "item.cost", sort_dir: "desc" }),
+    table("g", { group_by: "item.cost" }),
+  ];
+  // The same page whatever the hidden values are.
+  assert.equal(render(blocks, 500, [1, 9, 9], []), render(blocks, null, [9, 1, 5], []));
+  assert.notEqual(render(blocks, 500, [1, 9, 9], ["rates.view"]), render(blocks, null, [9, 1, 5], ["rates.view"]));
+  assert.match(render(blocks, 500, [1, 9, 9], ["rates.view"]), /HIGH/);
+});
+
 test("a collapsing spacer looks at the next block in its own column and at the block's permission; its style prints", () => {
   const spacer = (id: string, extra: Record<string, unknown> = {}) => ({ type: "Spacer", props: { ...server.componentDefaults("Spacer"), id, height_mm: 7, collapse_if_next_hidden: true, ...extra } });
   const hiddenByRule = { type: "Text", props: { id: "h", text: "H", rules: { show_when: { match: "all", rules: [{ key: "order.number", op: "is_empty" }] } } } };

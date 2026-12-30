@@ -1,9 +1,9 @@
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactElement } from "react";
 import { cellFocus } from "./cellFocus";
 import type { CmsValues } from "./types";
-import { Block, canSee, CanvasContext, fontSizeCss, linesWithValues, TokenText, useRenderState, type Align, type BlockStyle, type RenderState, type Size } from "./render";
+import { Block, canSee, CanvasContext, fontSizeCss, groupHolds, linesWithValues, TokenText, useRenderState, type Align, type BlockStyle, type RenderState, type Size } from "./render";
 import { listValue } from "./formula";
-import { evaluateGroup, formatValue, isEmpty, lookup, splitTokens, type RuleGroup, type Rules, type ValueFormat } from "./values";
+import { formatValue, isEmpty, lookup, splitTokens, type RuleGroup, type Rules, type ValueFormat } from "./values";
 import type { FormatOptions } from "./formats";
 import { applyMinWidths, expandColumns, spanCells, toPercents, wideChunks, type ColumnExpansion } from "./grid";
 import { CellMenu, ColumnResizer, edgesOf, GridLabels, type MenuState } from "./canvasTools";
@@ -170,10 +170,10 @@ export const annexWhenOverflowing = (p: TableProps, state: Pick<RenderState, "mo
   p.annexure?.when === "overflows" && state.mode === "values" && isRepeating(p);
 
 // Whether the table goes to an annexure on this record: more items (after Only where) than allowed in place.
-export function annexed(p: TableProps, state: Pick<RenderState, "mode" | "values">): boolean {
+export function annexed(p: TableProps, state: RenderState): boolean {
   const a = p.annexure;
   if (!a || a.when !== "more_than" || state.mode !== "values" || !isRepeating(p)) return false;
-  const items = listValue(state.values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, state.values, item));
+  const items = listValue(state.values[p.repeat_list]).filter((item) => groupHolds(state, p.only_where, item));
   return items.length > Math.max(0, a.max_items || 0);
 }
 
@@ -205,9 +205,9 @@ export function tableChunks(raw: TableProps, state: RenderState): number[][] {
 
 // "Close up empty cells": in a row, a cell with nothing to print gives its width to the cell before it (or after
 // it when it is the first), so label : value boxes don't leave holes. Rows that are empty throughout stay as they are.
-function closeUp(row: Row, values: CmsValues): Row {
+function closeUp(row: Row, state: RenderState): Row {
   if (row.kind !== "body" && row.kind !== "header") return row;
-  const empty = row.cells.map((c) => cellIsEmpty(c.text, c.scope ?? values, c.item));
+  const empty = row.cells.map((c) => cellIsEmpty(state, c.text, c.scope ?? state.values, c.item));
   if (!empty.some(Boolean) || empty.every(Boolean)) return row;
   const cells: Cell[] = [];
   let carry = 0;
@@ -223,14 +223,15 @@ function closeUp(row: Row, values: CmsValues): Row {
   return { ...row, cells };
 }
 
-function cellIsEmpty(text: string, values: CmsValues, item?: CmsValues): boolean {
+// A field the user cannot see counts as filled, so a dropped row or column never tells that it is empty.
+function cellIsEmpty(state: RenderState, text: string, values: CmsValues, item?: CmsValues): boolean {
   const parts = splitTokens(text);
   if (parts.some((p) => p.kind === "formula")) return false;
   const literal = parts.filter((p) => p.kind === "text").map((p) => (p as { text: string }).text).join("");
   if (literal.replace(/[\s:/,·-]/g, "")) return false;
   return parts.filter((p) => p.kind === "token").every((p) => {
     const key = (p as { key: string }).key;
-    return isEmpty(lookup(values, key, item));
+    return canSee(state, key) && isEmpty(lookup(values, key, item));
   });
 }
 
@@ -294,7 +295,7 @@ function hiddenColumns(p: TableProps, state: RenderState, body: Row[]): Set<numb
   if (state.mode !== "values" || p.format === "transposed") return hidden;
   for (let c = 0; c < p.grid.columns; c++) {
     const col = p.grid.cols?.[c];
-    if (col?.show_when && (col.show_when.rules || []).some((r) => r.key) && !evaluateGroup(col.show_when, state.values)) {
+    if (col?.show_when && (col.show_when.rules || []).some((r) => r.key) && !groupHolds(state, col.show_when)) {
       hidden.add(c);
       continue;
     }
@@ -304,7 +305,7 @@ function hiddenColumns(p: TableProps, state: RenderState, body: Row[]): Set<numb
       .map((row) => row.cells.find((cell) => cell.col !== undefined && cell.col <= c && c < cell.col + cell.colSpan))
       .filter(Boolean) as Cell[];
     // A cell spanning other columns keeps the column unless it is empty too.
-    if (covering.length && covering.every((cell) => cellIsEmpty(cell.text, cell.scope ?? state.values, cell.item))) hidden.add(c);
+    if (covering.length && covering.every((cell) => cellIsEmpty(state, cell.text, cell.scope ?? state.values, cell.item))) hidden.add(c);
   }
   // "Show at most N columns" without splitting: the columns after the first N shown are left out.
   const max = p.wide?.max_columns ?? 0;
@@ -333,6 +334,9 @@ function dropColumns(row: Row, hidden: Set<number>): Row {
 // extraHidden: columns left out of this part of a too-wide table.
 export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<number>): { header: Row[]; body: Row[]; hidden: Set<number> } {
   const { mode, values, index } = state;
+  // The order and the groups would tell the values of a field the user cannot see.
+  const sortBy = canSee(state, p.sort_by) ? p.sort_by : "";
+  const groupBy = canSee(state, p.group_by) ? p.group_by : "";
   const rows = p.grid.rows;
   const headerCount = Math.min(p.format === "grouped" ? Math.max(2, p.header_rows) : p.header_rows, rows.length);
   const header = joinGroupedHeaders(p, Array.from({ length: headerCount }, (_, r) => templateRow(p, r, `h${r}`, "header")));
@@ -347,7 +351,7 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
   if (p.format === "transposed" && repeating) {
     const items: (CmsValues | undefined)[] =
       mode === "values"
-        ? sortItems(listValue(values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, values, item)), p.sort_by, p.sort_dir).map((item, i) => ({ ...item, [ROW_NO]: i + 1 }))
+        ? sortItems(listValue(values[p.repeat_list]).filter((item) => groupHolds(state, p.only_where, item)), sortBy, p.sort_dir).map((item, i) => ({ ...item, [ROW_NO]: i + 1 }))
         : [undefined];
     const all: Row[] = rows.map((row, r) => ({
       key: `t${r}`,
@@ -358,7 +362,7 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
         ...items.map((item) => ({ text: row.cells[1] ?? "", colSpan: 1, rowSpan: 1, item, th: r < headerCount, style: row.styles?.[1] })),
       ],
     }));
-    if (mode === "values" && p.hide_empty_lines) all.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(cell.text, values, cell.item))));
+    if (mode === "values" && p.hide_empty_lines) all.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(state, cell.text, values, cell.item))));
     return { header: all.filter((r) => r.kind === "header"), body: all.filter((r) => r.kind !== "header"), hidden: new Set() };
   }
 
@@ -389,7 +393,7 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
     // Empty sub-items go before the merge is built, or the merged cell would span rows that are no longer there.
     const subs =
       beside && mode === "values" && p.hide_empty_rows
-        ? subsAll.filter((sub) => templateRow(p, p.sub_row, "", "body", { ...item, ...sub }).cells.some((c) => !cellIsEmpty(c.text, c.scope ?? values, c.item)))
+        ? subsAll.filter((sub) => templateRow(p, p.sub_row, "", "body", { ...item, ...sub }).cells.some((c) => !cellIsEmpty(state, c.text, c.scope ?? values, c.item)))
         : subsAll;
     if (beside) {
       const parent = templateRow(p, from, `i${i}-p`, "body", item);
@@ -453,9 +457,9 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
       }
       continue;
     }
-    let items = listValue(values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, values, item));
+    let items = listValue(values[p.repeat_list]).filter((item) => groupHolds(state, p.only_where, item));
     if (p.format === "subtable" && p.sub_list && p.hide_empty_parents) items = items.filter((item) => listValue(item[p.sub_list]).length > 0);
-    items = sortItems(items, p.sort_by, p.sort_dir);
+    items = sortItems(items, sortBy, p.sort_dir);
     if (!items.length) {
       if (p.if_none) body.push({ key: "none", kind: "none", cells: [{ text: p.if_none, colSpan: p.grid.columns, rowSpan: 1, th: false }] });
       continue;
@@ -463,14 +467,14 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
     // Consecutive items with the same Group by value form one group (sort by the same field to gather them).
     const groups: { value: unknown; items: CmsValues[]; first: number }[] = [];
     items.forEach((item, i) => {
-      const value = p.group_by ? item[p.group_by] : undefined;
+      const value = groupBy ? item[groupBy] : undefined;
       const last = groups[groups.length - 1];
-      if (last && (!p.group_by || last.value === value)) last.items.push(item);
+      if (last && (!groupBy || last.value === value)) last.items.push(item);
       else groups.push({ value, items: [item], first: i });
     });
     groups.forEach((grp, gi) => {
       if (p.group_by) {
-        const text = p.group_heading ? p.group_heading : !canSee(state, p.group_by) ? (p.rules?.if_cant_see === "blank" ? "" : "Ø") : String(grp.value ?? "—");
+        const text = p.group_heading ? p.group_heading : !groupBy ? (p.rules?.if_cant_see === "blank" ? "" : "Ø") : String(grp.value ?? "—");
         body.push({ key: `g${gi}`, kind: "group", keepNext: true, cells: [{ text, item: grp.items[0], colSpan: p.grid.columns, rowSpan: 1, th: false }] });
       }
       grp.items.forEach((item, k) => body.push(...itemRows({ ...item, [ROW_NO]: grp.first + k + 1 }, grp.first + k)));
@@ -484,17 +488,17 @@ export function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<n
   }
 
   if (mode === "values" && (p.hide_empty_lines || p.format === "block")) {
-    body.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(cell.text, cell.scope ?? values, cell.item))));
+    body.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(state, cell.text, cell.scope ?? values, cell.item))));
   }
   let shown = body;
   if (mode === "values" && p.hide_empty_rows) {
-    shown = body.filter((row) => row.kind !== "body" || row.total || row.cells.some((cell) => !cellIsEmpty(cell.text, cell.scope ?? values, cell.item)));
+    shown = body.filter((row) => row.kind !== "body" || row.total || row.cells.some((cell) => !cellIsEmpty(state, cell.text, cell.scope ?? values, cell.item)));
   }
   const hidden = hiddenColumns(p, state, shown);
   extraHidden?.forEach((c) => hidden.add(c));
   const tidy = (r: Row) => {
     const dropped = dropColumns(r, hidden);
-    return mode === "values" && p.close_up_empty ? closeUp(dropped, values) : dropped;
+    return mode === "values" && p.close_up_empty ? closeUp(dropped, state) : dropped;
   };
   return { header: header.map(tidy), body: shown.map(tidy), hidden };
 }

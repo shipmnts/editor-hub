@@ -288,9 +288,12 @@ export function splitTokens(text: string): TextPart[] {
   return parts;
 }
 
-export function evaluateCondition(cond: Condition, values: CmsValues, item?: CmsValues): boolean {
+// canRead: a rule reads a field the user cannot see as empty, or what prints would tell its value.
+type CanRead = (key: string) => boolean;
+
+export function evaluateCondition(cond: Condition, values: CmsValues, item?: CmsValues, canRead: CanRead = () => true): boolean {
   if (!cond.key) return true;
-  const v = lookup(values, cond.key, item);
+  const v = canRead(cond.key) ? lookup(values, cond.key, item) : undefined;
   const s = isEmpty(v) ? "" : String(v);
   const target = cond.value ?? "";
   switch (cond.op) {
@@ -321,10 +324,10 @@ export function evaluateCondition(cond: Condition, values: CmsValues, item?: Cms
   }
 }
 
-export function evaluateGroup(group: RuleGroup | undefined, values: CmsValues, item?: CmsValues): boolean {
+export function evaluateGroup(group: RuleGroup | undefined, values: CmsValues, item?: CmsValues, canRead?: CanRead): boolean {
   const rules = (group?.rules || []).filter((r) => r.key);
   if (!rules.length) return true;
-  return group!.match === "any" ? rules.some((r) => evaluateCondition(r, values, item)) : rules.every((r) => evaluateCondition(r, values, item));
+  return group!.match === "any" ? rules.some((r) => evaluateCondition(r, values, item, canRead)) : rules.every((r) => evaluateCondition(r, values, item, canRead));
 }
 
 export const hasConditions = (group?: RuleGroup) => !!group?.rules?.some((r) => r.key);
@@ -340,14 +343,15 @@ export function describeGroup(group: RuleGroup, index: VariableIndex): string {
     .join(word);
 }
 
+// Every field a formula reads: the ones it names, and the exchange rates when it converts.
+export const formulaKeys = (expr: string): string[] => [...formulaRefs(expr), ...(formulaFunctions(expr).includes("convert") ? [RATES_KEY, BASE_CURRENCY_KEY] : [])];
+
 function keysIn(value: unknown, into: Set<string>) {
   if (typeof value === "string") {
     for (const m of value.matchAll(TOKEN)) {
       if (m[1].startsWith("=")) {
-        formulaRefs(m[1].slice(1)).forEach((k) => into.add(k));
-        if (formulaFunctions(m[1].slice(1)).includes("convert")) [RATES_KEY, BASE_CURRENCY_KEY].forEach((x) => into.add(x));
-      }
-      else into.add(m[1]);
+        formulaKeys(m[1].slice(1)).forEach((k) => into.add(k));
+      } else into.add(m[1]);
     }
   } else if (Array.isArray(value)) {
     value.forEach((v) => keysIn(v, into));

@@ -5,9 +5,11 @@ import { evaluateFormula, fieldLabels, formulaFunctions, formulaRefs } from "./f
 import type { CmsComponentData, CmsPagePart, CmsPreviewUser, CmsValues } from "./types";
 import {
   describeGroup,
+  evaluateCondition,
   evaluateGroup,
   formatFormulaResult,
   converterFor,
+  formulaKeys,
   formatValue,
   hasConditions,
   isEmpty,
@@ -15,8 +17,10 @@ import {
   PRINT_ON,
   splitTokens,
   variableLabel,
+  type Condition,
   type NumberGrouping,
   type RenderMode,
+  type RuleGroup,
   type Rules,
   type ValueFormat,
   type VariableIndex,
@@ -39,6 +43,8 @@ export type RenderState = {
   index: VariableIndex;
   invalid: string[];
   user?: CmsPreviewUser;
+  // The builder's "All fields" preview: nothing is hidden. Never set outside the builder.
+  unrestricted?: boolean;
   parts: { headers: CmsPagePart[]; footers: CmsPagePart[] };
   // design: the user's page (pages.ts) this printed page belongs to.
   page?: { number: number; total: number; design?: number };
@@ -131,10 +137,29 @@ export function styleCss(style: BlockStyle = {}): CSSProperties {
   return css;
 }
 
+// The one permission check. A caller that passes no user gets nothing restricted; only the builder's "All fields" view
+// is unrestricted.
+export const holds = (state: RenderState, permission?: string): boolean =>
+  !permission || state.mode === "names" || !!state.unrestricted || !!state.user?.permissions.includes(permission);
+
+// A list's permission covers the fields of its items too.
 export function canSee(state: RenderState, key: string): boolean {
-  const permission = state.index[key]?.permission;
-  if (!permission || !state.user || state.mode === "names") return true;
-  return state.user.permissions.includes(permission);
+  const field = state.index[key];
+  return holds(state, field?.permission) && (!field?.listKey || holds(state, state.index[field.listKey]?.permission));
+}
+
+export const canSeeFormula = (state: RenderState, expr: string) => formulaKeys(expr).every((k) => canSee(state, k));
+
+export const groupHolds = (state: RenderState, group?: RuleGroup, item?: CmsValues) => evaluateGroup(group, state.values, item, (k) => canSee(state, k));
+export const conditionHolds = (state: RenderState, cond: Condition) => evaluateCondition(cond, state.values, undefined, (k) => canSee(state, k));
+
+// Whether a block prints: its rule, its permission, and a field the user cannot see when it is set to hide. Its
+// "otherwise" text is part of the block: a user without the permission sees neither.
+export function blockShows(state: RenderState, rules: Rules | undefined, usedKeys: string[]) {
+  const ruleOk = state.mode === "names" || groupHolds(state, rules?.show_when);
+  const permissionOk = holds(state, rules?.permission);
+  const hiddenField = rules?.if_cant_see === "hide" && usedKeys.some((k) => !canSee(state, k));
+  return { ruleOk, visible: ruleOk && permissionOk && !hiddenField, otherwise: !ruleOk && permissionOk ? rules?.otherwise : undefined };
 }
 
 export function Chip({ k }: { k: string }) {
@@ -187,7 +212,7 @@ export function TokenText({
         if (part.kind === "text") return <span key={i}>{part.text}</span>;
         if (part.kind === "formula") {
           if (mode === "names") return <FormulaChip key={i} expr={part.expr} />;
-          if (formulaRefs(part.expr).some((k) => !canSee(state, k))) return <span key={i}>{mask === "blank" ? "" : "Ø"}</span>;
+          if (!canSeeFormula(state, part.expr)) return <span key={i}>{mask === "blank" ? "" : "Ø"}</span>;
           const { value, error } = evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) });
           if (error) return <span key={i}>#ERR</span>;
           // A total or difference of amounts prints as an amount (currency, two decimals) like the fields it adds up.
@@ -215,8 +240,9 @@ export function TokenText({
   );
 }
 
-// Text with empty lines removed: a line whose fields are all empty does not print.
-export function linesWithValues(text: string, values: CmsValues, item?: CmsValues): string {
+// Text with empty lines removed: a line whose fields are all empty does not print. A field the user cannot see counts
+// as filled, so a missing line never tells that it is empty.
+export function linesWithValues(state: RenderState, text: string, values: CmsValues = state.values, item?: CmsValues): string {
   return text
     .split("\n")
     .filter((line) => {
@@ -225,6 +251,7 @@ export function linesWithValues(text: string, values: CmsValues, item?: CmsValue
       if (!fields.length) return true;
       return fields.some((p) => {
         const key = (p as { key: string }).key;
+        if (!canSee(state, key)) return true;
         const v = lookup(values, key, item);
         return v !== undefined && v !== null && v !== "";
       });
@@ -250,18 +277,14 @@ export function Block({
   as?: "div" | "span";
 }) {
   const state = useRenderState();
-  const { mode, values, index, invalid, user } = state;
+  const { index, invalid } = state;
   const conditional = hasConditions(rules?.show_when);
-  const ruleOk = mode === "names" || evaluateGroup(rules?.show_when, values);
-  const permissionOk = !rules?.permission || !user || mode === "names" || user.permissions.includes(rules.permission);
-  const hiddenField = rules?.if_cant_see === "hide" && usedKeys.some((k) => !canSee(state, k));
-  const visible = ruleOk && permissionOk && !hiddenField;
+  const { ruleOk, visible, otherwise } = blockShows(state, rules, usedKeys);
   const usesInvalid = usedKeys.some((k) => invalid.includes(k));
   const printOn = rules?.print_on && rules.print_on !== "once" ? PRINT_ON.find((p) => p.value === rules.print_on)?.label : null;
 
   if (!visible && !editing) {
-    // The fallback text is part of the block: a user without the block's permission sees neither.
-    if (!ruleOk && permissionOk && rules?.otherwise) return <div className={`cms-block ${className}`}>{rules.otherwise}</div>;
+    if (otherwise) return <div className={`cms-block ${className}`}>{otherwise}</div>;
     return null;
   }
   const cls = ["cms-block", className, !visible ? "cms-block--hidden" : "", usesInvalid ? "cms-block--invalid" : ""].filter(Boolean).join(" ");
