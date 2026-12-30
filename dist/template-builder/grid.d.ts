@@ -13,6 +13,7 @@ export type GridRowIndexes = {
     group_total_row?: number;
 };
 type Cells = TableGrid["rows"];
+export declare const parseClipboardTable: (text: string) => string[][];
 export declare function shiftRowIndexes(ix: GridRowIndexes, at: number, delta: 1 | -1): GridRowIndexes;
 export declare function insertRow(rows: Cells, columns: number, at: number): Cells;
 export declare function deleteRow(rows: Cells, at: number): Cells;

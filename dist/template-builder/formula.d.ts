@@ -26,9 +26,12 @@ export type FormulaScope = {
     item?: CmsValues;
     listOf: (key: string) => string | undefined;
     convert?: (amount: number, from: string, to: string) => number | null;
+    grouping?: NumberGrouping;
 };
 export declare const FORMULA_FUNCTIONS: readonly ["sum", "sum_by", "count", "min", "max", "avg", "round", "if", "days_between", "words", "words_intl", "upper", "convert", "lookup"];
 export declare function parseFormula(src: string): Node;
+export type NumberGrouping = "indian" | "international";
+export declare const groupingLocale: (grouping?: NumberGrouping) => "en-US" | "en-IN";
 export declare const hasOwn: (o: object, k: string) => boolean;
 export declare const listValue: (v: unknown) => CmsValues[];
 export declare function evaluateFormula(src: string, scope: FormulaScope): {

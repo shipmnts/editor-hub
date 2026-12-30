@@ -4,14 +4,14 @@ import type { BlockStyle } from "./render";
 import { type TableProps } from "./table";
 import { type Rules } from "./values";
 type Props = Record<string, any>;
-type Set = (patch: Props) => void;
-export declare const CONTENT: Record<string, (p: Props, set: Set) => ReactNode>;
+type SetProps = (patch: Props) => void;
+export declare const CONTENT: Record<string, (p: Props, set: SetProps) => ReactNode>;
 export declare function StyleTab({ style, set, table }: {
     style?: BlockStyle;
     set: (s: BlockStyle) => void;
     table?: {
         p: TableProps;
-        set: Set;
+        set: SetProps;
     };
 }): import("react").JSX.Element;
 export declare function RulesTab({ rules, set, type }: {

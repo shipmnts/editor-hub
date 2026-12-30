@@ -1,3 +1,4 @@
+import { type NumberGrouping } from "./formula";
 import { BASE_CURRENCY_KEY, RATES_KEY, type DateStyle, type FormatOptions } from "./formats";
 import type { CmsComponentData, CmsDesignContent, CmsPrintOption, CmsValues, CmsVariable, CmsVariableGroup } from "./types";
 export type VariableEntry = CmsVariable & {
@@ -48,11 +49,12 @@ export declare const VALUE_FORMATS: {
     value: ValueFormat;
     label: string;
 }[];
+export declare const PRINTED_ON_KEY = "document.printed_on";
 export { BASE_CURRENCY_KEY, RATES_KEY };
 export declare const ratesOf: (values: CmsValues) => import("./formats").Rates;
 export declare const converterFor: (values: CmsValues) => (amount: number, from: string, to: string) => number | null;
 export declare function formatValue(raw: unknown, variable: VariableEntry | undefined, format?: ValueFormat, values?: CmsValues, item?: CmsValues, opts?: FormatOptions): string;
-export type NumberGrouping = "indian" | "international";
+export type { NumberGrouping };
 export declare function formatFormulaResult(value: unknown, grouping?: NumberGrouping): string;
 export type TextPart = {
     kind: "text";
@@ -65,10 +67,12 @@ export type TextPart = {
     expr: string;
 };
 export declare function splitTokens(text: string): TextPart[];
-export declare function evaluateCondition(cond: Condition, values: CmsValues, item?: CmsValues): boolean;
-export declare function evaluateGroup(group: RuleGroup | undefined, values: CmsValues, item?: CmsValues): boolean;
+type CanRead = (key: string) => boolean;
+export declare function evaluateCondition(cond: Condition, values: CmsValues, item?: CmsValues, canRead?: CanRead): boolean;
+export declare function evaluateGroup(group: RuleGroup | undefined, values: CmsValues, item?: CmsValues, canRead?: CanRead): boolean;
 export declare const hasConditions: (group?: RuleGroup) => boolean;
 export declare function describeGroup(group: RuleGroup, index: VariableIndex): string;
+export declare const formulaKeys: (expr: string) => string[];
 export declare function componentVariables(component: CmsComponentData): string[];
 export declare function variablesUsed(content: CmsDesignContent): string[];
 export declare function isNotApplicable(v: CmsVariable, facts?: Record<string, string[]>): boolean;

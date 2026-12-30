@@ -27,6 +27,7 @@ export type FieldsState = {
     assets?: CmsAsset[];
     upload?: (file: File) => Promise<CmsAsset>;
     basePt?: number;
+    currencies?: string[];
 };
 export declare const FieldsContext: import("react").Context<FieldsState>;
 export declare const useFields: () => FieldsState;

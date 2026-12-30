@@ -2392,18 +2392,13 @@ __webpack_require__.r(__webpack_exports__);
 // EXPORTS
 __webpack_require__.d(__webpack_exports__, {
   COMPONENT_TYPES: () => (/* binding */ COMPONENT_TYPES),
-  PUCK_VERSION: () => (/* reexport */ (/* inlined export .PUCK_VERSION */"0.23.0")),
   SCHEMA_VERSION: () => (/* reexport */ (/* inlined export .SCHEMA_VERSION */1)),
-  amountInWords: () => (/* reexport */ amountInWords),
   applyPrintOptions: () => (/* reexport */ applyPrintOptions),
-  assetsUsed: () => (/* reexport */ assetsUsed),
   componentDefaults: () => (/* binding */ componentDefaults),
   evaluateCondition: () => (/* reexport */ evaluateCondition),
-  evaluateFormula: () => (/* reexport */ evaluateFormula),
   evaluateGroup: () => (/* reexport */ evaluateGroup),
   formatValue: () => (/* reexport */ formatValue),
   migrateDesign: () => (/* binding */ migrateDesign),
-  planPages: () => (/* reexport */ planPages),
   renderHtml: () => (/* binding */ renderHtml),
   variablesUsed: () => (/* reexport */ variablesUsed)
 });
@@ -2576,6 +2571,12 @@ const canvasSheets = store((a, b) => a === b, 1);
 ;// external "react-dom"
 const external_react_dom_namespaceObject = require("react-dom");
 ;// ./src/template-builder/grid.ts
+// Rows and cells copied from a spreadsheet: lines of tab-separated text.
+const parseClipboardTable = (text) => text
+    .replace(/\r/g, "")
+    .replace(/\n$/, "")
+    .split("\n")
+    .map((line) => line.split("\t").map((c) => c.trim()));
 // Header rows, the repeating rows and the sub-row are row numbers, so they move with an added or removed row.
 function shiftRowIndexes(ix, at, delta) {
     const move = (i) => (delta > 0 ? (i >= at ? i + 1 : i) : i > at ? i - 1 : i);
@@ -3048,6 +3049,223 @@ function expandColumns(grid, widths, listItems) {
     return { grid: { ...grid, columns: src.length, rows, ...(cols ? { cols } : {}) }, widths: expandedWidths, src, items };
 }
 
+;// ./src/template-builder/pager.ts
+const WHOLE = { from: 0, to: Number.MAX_SAFE_INTEGER, continued: false, continues: false };
+// A … Z, AA, AB …: annexures and table columns.
+const letterAt = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
+const bandCase = (index, total) => (total === 1 ? "single" : index === 0 ? "first" : index === total - 1 ? "last" : "middle");
+function planPages(input, m) {
+    const { usable, minLeft, contText, blocks, pagedBands } = input;
+    const h = m.height;
+    const bands = (id, designPage) => h(pagedBands ? `bands-${id}-p${designPage}` : `bands-${id}`);
+    const indexed = blocks.map((b, index) => ({ ...b, index }));
+    const every = indexed.filter((b) => b.printOn === "every");
+    const notFirst = indexed.filter((b) => b.printOn === "not_first");
+    const last = indexed.filter((b) => b.printOn === "last");
+    const body = indexed.filter((b) => b.printOn === "once" || b.printOn === "first");
+    const sum = (list) => list.reduce((s, b) => s + h(b.id), 0);
+    const onDesign = (designPage) => (b) => !b.pages || b.pages.includes(designPage);
+    // Until the content runs out, a page is the first or a middle one; the last page is checked at the end.
+    const capacity = (pageIndex, designPage) => usable -
+        bands(pageIndex === 0 ? "first" : "middle", designPage) -
+        sum(every.filter(onDesign(designPage))) -
+        (pageIndex > 0 ? sum(notFirst.filter(onDesign(designPage))) : 0);
+    let designPage = 1;
+    const pages = [{ items: [], designPage }];
+    let left = capacity(0, designPage);
+    const current = () => pages[pages.length - 1];
+    const newPage = () => {
+        pages.push({ items: [], designPage });
+        left = capacity(pages.length - 1, designPage);
+    };
+    // A block that is never split: on this page if it fits, otherwise on the next one.
+    const placeWhole = (item, height) => {
+        if (current().items.length && height > left)
+            newPage();
+        current().items.push(item);
+        left -= height;
+    };
+    const annexes = [];
+    body.forEach((b) => {
+        if (b.type === "PageBreak") {
+            designPage += 1;
+            newPage();
+            return;
+        }
+        if (current().items.length && minLeft && left < minLeft)
+            newPage();
+        const t = b.table;
+        // A too-wide table set to split: each column part prints in turn, the later ones from a new page.
+        const parts = t ? m.parts(b.id) : 0;
+        if (parts > 1) {
+            for (let k = 0; k < parts; k++) {
+                if (k > 0)
+                    newPage();
+                placeTable(b, undefined, 0, k);
+            }
+            return;
+        }
+        const overflows = !!t && t.annexWhenOverflowing && h(b.id) > left;
+        if (t && (t.annexed || overflows)) {
+            const letter = letterAt(annexes.length);
+            const measured = m.table(b.id);
+            const rows = measured?.rows ?? [];
+            const head = measured?.head ?? 0;
+            const note = h(`${b.id}:note`);
+            // "Keep the first items here": rows up to the first row of item number maxItems + 1, or, when the table goes
+            // to the annexure because it doesn't fit, the whole items that fit above the note.
+            const starts = rows.map((r, i) => (r.item ? i : -1)).filter((i) => i >= 0);
+            let cut = -1;
+            if (t.keepFirst && overflows) {
+                let room = left - head - note;
+                let fit = 0;
+                rows.forEach((r, i) => {
+                    room -= r.h;
+                    if (room >= 0)
+                        fit = i + 1;
+                });
+                cut = [...starts].reverse().find((s) => s > 0 && s <= fit) ?? -1;
+            }
+            else if (t.keepFirst)
+                cut = starts[Math.max(0, t.maxItems ?? 0)] ?? -1;
+            if (cut > 0) {
+                const height = head + rows.slice(0, cut).reduce((s, r) => s + r.h, 0) + note;
+                annexes.push({ b, letter, from: cut });
+                placeWhole({ index: b.index, slice: { from: 0, to: cut, continued: false, continues: false, annex: { letter, role: "in_place" } } }, height);
+                return;
+            }
+            annexes.push({ b, letter, from: 0 });
+            placeWhole({ index: b.index, slice: { ...WHOLE, annex: { letter, role: "note" } } }, note);
+            return;
+        }
+        if (!t) {
+            placeWhole({ index: b.index }, h(b.id));
+            return;
+        }
+        placeTable(b);
+    });
+    const lastIndex = pages.length - 1;
+    const lastBands = bands(bandCase(lastIndex, pages.length + (annexes.length ? 1 : 0)), designPage) - bands(lastIndex === 0 ? "first" : "middle", designPage);
+    const lastRoom = sum(last) + Math.max(0, lastBands);
+    // Nothing to place needs no page, also when an over-long block left the page over-full (left below 0).
+    if (lastRoom > 0 && lastRoom > left + 0.5)
+        newPage();
+    const bodyEnd = pages.length - 1;
+    // Each annexure starts on a new page after the document, with its heading, and runs on like any long table.
+    annexes.forEach(({ b, letter, from }) => {
+        newPage();
+        placeTable(b, letter, from);
+    });
+    // The annexures were placed with middle-page room, but the final page prints the last-page bands: when they do not
+    // fit under the last annexure rows, the bands get a page of their own.
+    const annexBands = bands("last", designPage) - bands("middle", designPage);
+    if (annexes.length && annexBands > 0 && annexBands > left + 0.5)
+        newPage();
+    return { pages, bodyEnd };
+    // Places a table, split between rows across pages. letterAtOf: as an annexure (its own measured box);
+    // chunk: one column part of a too-wide table.
+    function placeTable(b, letterAtOf, startRow = 0, chunk) {
+        const key = chunk !== undefined ? `${b.id}#${chunk}` : letterAtOf ? `${b.id}:annex` : b.id;
+        const full = h(key);
+        const t = b.table;
+        const measured = m.table(key);
+        const rows = measured?.rows ?? [];
+        const maxFirst = !letterAtOf && t.maxFirstPage && t.maxFirstPage > 0 && rows.length > t.maxFirstPage ? t.maxFirstPage : 0;
+        const annex = (first) => ({
+            ...(letterAtOf ? { annex: { letter: letterAtOf, role: "annex", first } } : {}),
+            ...(chunk !== undefined ? { chunk } : {}),
+        });
+        // From startRow: an annexure whose first items print in place starts after them.
+        const whole = () => letterAtOf || chunk !== undefined || startRow ? { index: b.index, slice: { ...WHOLE, from: startRow, ...annex(true) } } : { index: b.index };
+        const wholeHeight = full - rows.slice(0, startRow).reduce((s, r) => s + r.h, 0);
+        if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1, designPage)))) {
+            current().items.push(whole());
+            left -= full;
+            return;
+        }
+        if (!rows.length || t.keepTogether) {
+            if (current().items.length)
+                newPage();
+            current().items.push(whole());
+            left -= wholeHeight;
+            return;
+        }
+        const head = measured?.head ?? 0;
+        const heights = rows.map((r) => r.h);
+        // A group heading, or an item with sub-items merged beside it, never ends a page.
+        const isGroup = rows.map((r) => !!(r.group || r.keep));
+        // Group headings do not count towards "most rows on the first page".
+        const isHeading = rows.map((r) => !!r.group);
+        const extra = full - head - heights.reduce((s, x) => s + x, 0);
+        // The height of the kept-together run of rows (not group headings) that row i belongs to, its last row included.
+        const keptRunHeight = (i) => {
+            let start = i;
+            while (start > 0 && isGroup[start - 1] && !isHeading[start - 1])
+                start--;
+            let end = i;
+            while (end < heights.length - 1 && isGroup[end] && !isHeading[end])
+                end++;
+            return heights.slice(start, end + 1).reduce((s, x) => s + x, 0);
+        };
+        const cont = t.repeating ? contText : 0;
+        const keepN = Math.max(1, Math.floor(t.keepRows ?? 1));
+        let from = startRow;
+        while (from < heights.length) {
+            const continued = from > 0;
+            let room = left - extra - (continued && t.repeatHeader ? head : continued ? 0 : head) - (continued ? cont : 0);
+            let to = from;
+            let counted = 0;
+            while (to < heights.length && (continued || !maxFirst || counted < maxFirst || isHeading[to]) && heights[to] <= room - (to + 1 < heights.length ? cont : 0)) {
+                if (!isHeading[to])
+                    counted++;
+                room -= heights[to];
+                to++;
+            }
+            // A group heading never ends a page: it moves to the next page with its first row. So does an item with
+            // sub-items merged beside it, unless it is longer than a third of a page: it then splits, and the next page
+            // prints its merged cells again (as a browser splits a long merged cell).
+            const unorphan = () => {
+                while (to < heights.length && to - 1 >= from && isGroup[to - 1]) {
+                    if (!isHeading[to - 1] && keptRunHeight(to - 1) > capacity(pages.length - 1, designPage) / 3)
+                        break;
+                    to--;
+                    room += heights[to];
+                }
+            };
+            unorphan();
+            // "Keep at least N rows together": too few rows at the bottom of a page move on with the rest, and too few
+            // left for the next page pull rows over from this one.
+            if (keepN > 1 && to < heights.length && to > from) {
+                if (to - from < keepN) {
+                    if (current().items.length)
+                        to = from;
+                }
+                else if (heights.length - to < keepN) {
+                    const back = Math.max(from + keepN, heights.length - keepN);
+                    while (to > back) {
+                        to--;
+                        room += heights[to];
+                    }
+                    unorphan();
+                }
+            }
+            if (to === from) {
+                if (current().items.length) {
+                    newPage();
+                    continue;
+                }
+                to = from + 1;
+            }
+            current().items.push({ index: b.index, slice: { from, to, continued, continues: to < heights.length, ...annex(from === startRow) } });
+            if (to < heights.length)
+                newPage();
+            else
+                left = room;
+            from = to;
+        }
+    }
+}
+
 ;// ./src/template-builder/formula.ts
 const FORMULA_FUNCTIONS = ["sum", "sum_by", "count", "min", "max", "avg", "round", "if", "days_between", "words", "words_intl", "upper", "convert", "lookup"];
 function tokenize(src) {
@@ -3180,6 +3398,7 @@ function parseFormula(src) {
         throw new Error("Unexpected text after the formula");
     return node;
 }
+const groupingLocale = (grouping) => (grouping === "international" ? "en-US" : "en-IN");
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 // A list value from a record: anything that is not an array is an empty list, and items that are not objects are left out.
 const listValue = (v) => (Array.isArray(v) ? v.filter((x) => !!x && typeof x === "object" && !Array.isArray(x)) : []);
@@ -3248,7 +3467,7 @@ function evalNode(node, scope) {
                     totals.set(key, (totals.get(key) ?? 0) + toNum(field ? it[field] : it));
                 });
                 return [...totals.entries()]
-                    .map(([code, n]) => `${code ? `${code} ` : ""}${n.toLocaleString(code === "INR" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+                    .map(([code, n]) => `${code ? `${code} ` : ""}${n.toLocaleString(groupingLocale(scope.grouping), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
                     .join(" + ");
             }
             if (["sum", "count", "min", "max", "avg"].includes(fn)) {
@@ -3709,6 +3928,8 @@ const VALUE_FORMATS = (/* unused pure expression or super */ null && ([
     { value: "lower", label: "lower case" },
     { value: "title", label: "Title Case" },
 ]));
+// The print date the host gives with the values, in the tenant's time zone; {today} prints it.
+const PRINTED_ON_KEY = "document.printed_on";
 // The company's exchange rates in the record: a list of { currency, to_base } with the company currency as the base.
 
 const ratesOf = (values) => ratesFrom(values[RATES_KEY], values[BASE_CURRENCY_KEY]);
@@ -3817,7 +4038,7 @@ function formatFormulaResult(value, grouping = "indian") {
     if (value === null || value === undefined)
         return "";
     if (typeof value === "number")
-        return value.toLocaleString(grouping === "international" ? "en-US" : "en-IN", { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
+        return value.toLocaleString(groupingLocale(grouping), { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
     if (typeof value === "boolean")
         return value ? "Yes" : "No";
     return String(value);
@@ -3835,10 +4056,10 @@ function splitTokens(text) {
         parts.push({ kind: "text", text: text.slice(last) });
     return parts;
 }
-function evaluateCondition(cond, values, item) {
+function evaluateCondition(cond, values, item, canRead = () => true) {
     if (!cond.key)
         return true;
-    const v = lookup(values, cond.key, item);
+    const v = canRead(cond.key) ? lookup(values, cond.key, item) : undefined;
     const s = isEmpty(v) ? "" : String(v);
     const target = cond.value ?? "";
     switch (cond.op) {
@@ -3868,11 +4089,11 @@ function evaluateCondition(cond, values, item) {
             return false;
     }
 }
-function evaluateGroup(group, values, item) {
+function evaluateGroup(group, values, item, canRead) {
     const rules = (group?.rules || []).filter((r) => r.key);
     if (!rules.length)
         return true;
-    return group.match === "any" ? rules.some((r) => evaluateCondition(r, values, item)) : rules.every((r) => evaluateCondition(r, values, item));
+    return group.match === "any" ? rules.some((r) => evaluateCondition(r, values, item, canRead)) : rules.every((r) => evaluateCondition(r, values, item, canRead));
 }
 const hasConditions = (group) => !!group?.rules?.some((r) => r.key);
 function describeGroup(group, index) {
@@ -3885,13 +4106,13 @@ function describeGroup(group, index) {
     })
         .join(word);
 }
+// Every field a formula reads: the ones it names, and the exchange rates when it converts.
+const formulaKeys = (expr) => [...formulaRefs(expr), ...(formulaFunctions(expr).includes("convert") ? [RATES_KEY, BASE_CURRENCY_KEY] : [])];
 function keysIn(value, into) {
     if (typeof value === "string") {
         for (const m of value.matchAll(TOKEN)) {
             if (m[1].startsWith("=")) {
-                formulaRefs(m[1].slice(1)).forEach((k) => into.add(k));
-                if (formulaFunctions(m[1].slice(1)).includes("convert"))
-                    [RATES_KEY, BASE_CURRENCY_KEY].forEach((x) => into.add(x));
+                formulaKeys(m[1].slice(1)).forEach((k) => into.add(k));
             }
             else
                 into.add(m[1]);
@@ -3990,17 +4211,18 @@ function optionUsage(content, optionId) {
 function applyPrintOptions(base, options, chosen) {
     const values = { ...base };
     Object.entries(chosen).forEach(([id, v]) => (values[`${OPTION_PREFIX}${id}`] = v));
-    // Picks are positions in the record's own list; several pickers on one list keep the items each of them picked.
+    options.forEach((o) => (values[`${OPTION_PREFIX}${o.id}`] = chosen[o.id] ?? o.default));
+    // Picks are positions in the whole list (the record's, or one typed in another option); several pickers on one list
+    // keep the items each of them picked.
     const picks = {};
     options.forEach((o) => {
         var _a;
-        const v = chosen[o.id] ?? o.default;
-        values[`${OPTION_PREFIX}${o.id}`] = v;
-        if (o.type === "record_picker" && o.source && Array.isArray(v) && v.length && Array.isArray(base[o.source]))
+        const v = values[`${OPTION_PREFIX}${o.id}`];
+        if (o.type === "record_picker" && o.source && Array.isArray(v) && v.length && Array.isArray(values[o.source]))
             (picks[_a = o.source] ?? (picks[_a] = [])).push(v);
     });
     Object.entries(picks).forEach(([source, sets]) => {
-        values[source] = base[source].filter((_, i) => sets.every((set) => set.includes(i)));
+        values[source] = values[source].filter((_, i) => sets.every((set) => set.includes(i)));
     });
     return values;
 }
@@ -4053,11 +4275,24 @@ function styleCss(style = {}) {
         css.breakInside = "avoid";
     return css;
 }
+// The one permission check. A caller that passes no user gets nothing restricted; only the builder's "All fields" view
+// is unrestricted.
+const holds = (state, permission) => !permission || state.mode === "names" || !!state.unrestricted || !!state.user?.permissions.includes(permission);
+// A list's permission covers the fields of its items too.
 function canSee(state, key) {
-    const permission = state.index[key]?.permission;
-    if (!permission || !state.user || state.mode === "names")
-        return true;
-    return state.user.permissions.includes(permission);
+    const field = state.index[key];
+    return holds(state, field?.permission) && (!field?.listKey || holds(state, state.index[field.listKey]?.permission));
+}
+const canSeeFormula = (state, expr) => formulaKeys(expr).every((k) => canSee(state, k));
+const groupHolds = (state, group, item) => evaluateGroup(group, state.values, item, (k) => canSee(state, k));
+const conditionHolds = (state, cond) => evaluateCondition(cond, state.values, undefined, (k) => canSee(state, k));
+// Whether a block prints: its rule, its permission, and a field the user cannot see when it is set to hide. Its
+// "otherwise" text is part of the block: a user without the permission sees neither.
+function blockShows(state, rules, usedKeys) {
+    const ruleOk = state.mode === "names" || groupHolds(state, rules?.show_when);
+    const permissionOk = holds(state, rules?.permission);
+    const hiddenField = rules?.if_cant_see === "hide" && usedKeys.some((k) => !canSee(state, k));
+    return { ruleOk, visible: ruleOk && permissionOk && !hiddenField, otherwise: !ruleOk && permissionOk ? rules?.otherwise : undefined };
 }
 function Chip({ k }) {
     const { index, invalid } = useRenderState();
@@ -4082,9 +4317,9 @@ function TokenText({ text, item, format, options, mask = "mask", values: scope, 
             if (part.kind === "formula") {
                 if (mode === "names")
                     return (0,jsx_runtime_namespaceObject.jsx)(FormulaChip, { expr: part.expr }, i);
-                if (formulaRefs(part.expr).some((k) => !canSee(state, k)))
+                if (!canSeeFormula(state, part.expr))
                     return (0,jsx_runtime_namespaceObject.jsx)("span", { children: mask === "blank" ? "" : "Ø" }, i);
-                const { value, error } = evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) });
+                const { value, error } = evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values), grouping: state.grouping });
                 if (error)
                     return (0,jsx_runtime_namespaceObject.jsx)("span", { children: "#ERR" }, i);
                 // A total or difference of amounts prints as an amount (currency, two decimals) like the fields it adds up.
@@ -4107,8 +4342,9 @@ function TokenText({ text, item, format, options, mask = "mask", values: scope, 
             return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(raw, index[part.key], format, values, item, options) }, i);
         }) }));
 }
-// Text with empty lines removed: a line whose fields are all empty does not print.
-function linesWithValues(text, values, item) {
+// Text with empty lines removed: a line whose fields are all empty does not print. A field the user cannot see counts
+// as filled, so a missing line never tells that it is empty.
+function linesWithValues(state, text, values = state.values, item) {
     return text
         .split("\n")
         .filter((line) => {
@@ -4118,6 +4354,8 @@ function linesWithValues(text, values, item) {
             return true;
         return fields.some((p) => {
             const key = p.key;
+            if (!canSee(state, key))
+                return true;
             const v = lookup(values, key, item);
             return v !== undefined && v !== null && v !== "";
         });
@@ -4126,18 +4364,14 @@ function linesWithValues(text, values, item) {
 }
 function Block({ rules, style, editing, usedKeys = [], children, className = "", as = "div", }) {
     const state = useRenderState();
-    const { mode, values, index, invalid, user } = state;
+    const { index, invalid } = state;
     const conditional = hasConditions(rules?.show_when);
-    const ruleOk = mode === "names" || evaluateGroup(rules?.show_when, values);
-    const permissionOk = !rules?.permission || !user || mode === "names" || user.permissions.includes(rules.permission);
-    const hiddenField = rules?.if_cant_see === "hide" && usedKeys.some((k) => !canSee(state, k));
-    const visible = ruleOk && permissionOk && !hiddenField;
+    const { ruleOk, visible, otherwise } = blockShows(state, rules, usedKeys);
     const usesInvalid = usedKeys.some((k) => invalid.includes(k));
     const printOn = rules?.print_on && rules.print_on !== "once" ? PRINT_ON.find((p) => p.value === rules.print_on)?.label : null;
     if (!visible && !editing) {
-        // The fallback text is part of the block: a user without the block's permission sees neither.
-        if (!ruleOk && permissionOk && rules?.otherwise)
-            return (0,jsx_runtime_namespaceObject.jsx)("div", { className: `cms-block ${className}`, children: rules.otherwise });
+        if (otherwise)
+            return (0,jsx_runtime_namespaceObject.jsx)("div", { className: `cms-block ${className}`, children: otherwise });
         return null;
     }
     const cls = ["cms-block", className, !visible ? "cms-block--hidden" : "", usesInvalid ? "cms-block--invalid" : ""].filter(Boolean).join(" ");
@@ -4149,6 +4383,7 @@ function Block({ rules, style, editing, usedKeys = [], children, className = "",
 
 // Canvas-only tools (no effect on print): drag column borders, and the right-click menu of a table cell.
 // They only render while editing on the canvas (CanvasContext is set); server and preview never see them.
+
 
 
 
@@ -4337,7 +4572,7 @@ function GridLabels({ box, table, cells = "[data-cell]", rows = true }) {
             // A spanning cell would put its letter between two columns; only single cells name a column.
             if (!seenCols.has(c) && cell.colSpan === 1) {
                 seenCols.add(c);
-                out.push({ text: String.fromCharCode(65 + c), x: rect.left - origin.left + rect.width / 2, y: top });
+                out.push({ text: letterAt(c), x: rect.left - origin.left + rect.width / 2, y: top });
             }
         });
         setLabels((old) => (JSON.stringify(old) === JSON.stringify(out) ? old : out));
@@ -4423,16 +4658,19 @@ function layoutCanvasPages(input) {
     // Page 1's header is part of the flow; later pages keep its space free at the top (the header prints there).
     const capacity = () => usable - bandH("Footer", design) - (pageNo ? bandH("Header", design) : 0);
     let left = capacity();
+    // The room the sheet started with, so a header above the first block does not count as a block placed on it.
+    let room = left;
     // The first block after a Page break starts its sheet even though the break's marker sits above it, so a block
     // taller than a page stays on its own page's sheet instead of leaving that sheet empty.
     let afterBreak = false;
     let opensSheet = false;
-    const fresh = () => opensSheet || left >= capacity() - 1;
+    const fresh = () => opensSheet || left >= room - 1;
     const newPage = (selector, kind) => {
         pageNo += 1;
         sheetDesign[pageNo] = design;
         boundaries.push({ page: pageNo, selector, kind });
         left = capacity();
+        room = left;
         opensSheet = false;
     };
     // Sheets where a Footer block sits in the flow: the block itself shows there, so no "Footer prints here" box.
@@ -4444,8 +4682,10 @@ function layoutCanvasPages(input) {
             if (type === "Footer")
                 footerSheets.add(pageNo);
             // Page 1's header sits in the flow, so it takes its room on the first sheet (capacity() leaves it out there).
-            if (type === "Header" && pageNo === 0)
+            if (type === "Header" && pageNo === 0) {
                 left -= heights[i];
+                room -= heights[i];
+            }
             return;
         }
         const h = heights[i];
@@ -4706,8 +4946,8 @@ function parseInline(line) {
         if (ch === "{") {
             const end = line.indexOf("}", i);
             if (end > 0) {
-                // Earlier versions escaped inside tokens ({party.contact\_name}); a token never holds an escape.
-                buf += line.slice(i, end + 1).replace(/\\([*_\\])/g, "$1");
+                // Earlier versions escaped inside tokens ({party.contact\_name}). Quoted text in a formula keeps its backslashes.
+                buf += line.slice(i, end + 1).replace(/"[^"]*"|'[^']*'|\\([*_\\])/g, (m, c) => c ?? m);
                 i = end + 1;
                 continue;
             }
@@ -4910,9 +5150,9 @@ function resolveText(text, state, item) {
         if (part.kind === "formula") {
             if (mode === "names")
                 return `[= ${part.expr}]`;
-            if (formulaRefs(part.expr).some((k) => !canSee(state, k)))
+            if (!canSeeFormula(state, part.expr))
                 return "Ø";
-            return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) }).value, state.grouping);
+            return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values), grouping: state.grouping }).value, state.grouping);
         }
         if (mode === "names")
             return `[${index[part.key]?.label ?? part.key}]`;
@@ -4937,8 +5177,8 @@ function RichText({ text, mask }) {
     return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: parseRich(text).map((b, i) => b.kind === "p" ? ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-rich__p", style: b.align ? { textAlign: b.align } : undefined, children: b.inlines.length ? line(b) : (0,jsx_runtime_namespaceObject.jsx)("br", {}) }, i)) : b.kind === "ul" ? ((0,jsx_runtime_namespaceObject.jsx)("ul", { className: "cms-rich__list", children: b.items.map((it, j) => ((0,jsx_runtime_namespaceObject.jsx)("li", { style: it.align ? { textAlign: it.align } : undefined, children: line(it) }, j))) }, i)) : ((0,jsx_runtime_namespaceObject.jsx)("ol", { className: "cms-rich__list", start: b.start, children: b.items.map((it, j) => ((0,jsx_runtime_namespaceObject.jsx)("li", { style: it.align ? { textAlign: it.align } : undefined, children: line(it) }, j))) }, i))) }));
 }
 function TextBlock(p) {
-    const { mode, values } = useRenderState();
-    const text = mode === "values" && p.hide_empty_lines ? linesWithValues(p.text, values) : p.text;
+    const state = useRenderState();
+    const text = state.mode === "values" && p.hide_empty_lines ? linesWithValues(state, p.text) : p.text;
     return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsx)("div", { className: `cms-text${p.rich ? " cms-text--rich" : ""}`, children: p.rich ? (0,jsx_runtime_namespaceObject.jsx)(RichText, { text: text, mask: p.rules?.if_cant_see }) : (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: text, mask: p.rules?.if_cant_see }) }) }));
 }
 const JOIN = { comma: ", ", space: " ", newline: "\n", slash: " / " };
@@ -4946,14 +5186,14 @@ function FieldBlock(p) {
     const state = useRenderState();
     const { mode, values, index } = state;
     const filled = (p.values || []).filter((v) => v.key);
-    const label = (mode === "values" && (p.label_rules || []).find((r) => r.when.key && evaluateCondition(r.when, values))?.label) || p.label;
+    const label = (mode === "values" && (p.label_rules || []).find((r) => r.when.key && conditionHolds(state, r.when))?.label) || p.label;
     let content;
     if (!filled.length)
         content = (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: "Pick a field" });
     else if (mode === "names")
         content = ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: filled.map((v, i) => ((0,jsx_runtime_namespaceObject.jsxs)("span", { children: [i > 0 && JOIN[p.join], v.prefix, (0,jsx_runtime_namespaceObject.jsx)(Chip, { k: v.key }), v.suffix] }, i))) }));
     else {
-        const missing = filled.filter((v) => state.required?.includes(v.key) && isEmpty(lookup(values, v.key)));
+        const missing = filled.filter((v) => state.required?.includes(v.key) && canSee(state, v.key) && isEmpty(lookup(values, v.key)));
         const parts = filled
             .map((v) => {
             if (!canSee(state, v.key))
@@ -5009,8 +5249,8 @@ function DividerBlock(p) {
             } }) }));
 }
 function CheckboxBlock(p) {
-    const { mode, values } = useRenderState();
-    const ticked = mode === "values" && (p.ticked_when?.rules || []).some((r) => r.key) && evaluateGroup(p.ticked_when, values);
+    const state = useRenderState();
+    const ticked = state.mode === "values" && (p.ticked_when?.rules || []).some((r) => r.key) && groupHolds(state, p.ticked_when);
     const box = (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-check__box", children: ticked ? "✓" : "" });
     return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-check", children: p.layout === "label_first" ? ((0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, { children: [(0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.label }), " ", box] })) : ((0,jsx_runtime_namespaceObject.jsxs)(jsx_runtime_namespaceObject.Fragment, { children: [box, " ", (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: p.label })] })) }) }));
 }
@@ -5029,9 +5269,14 @@ function TermsBlock(p) {
     const line = (t) => (p.source === "text" ? (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: t }) : t);
     return ((0,jsx_runtime_namespaceObject.jsxs)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: [p.heading && (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-terms__heading", children: p.heading }), p.source === "field" && mode === "names" ? ((0,jsx_runtime_namespaceObject.jsx)(Chip, { k: p.text_key })) : items.length ? (p.numbered ? ((0,jsx_runtime_namespaceObject.jsx)("ol", { className: "cms-terms", style: p.columns === 2 ? { columnCount: 2, columnGap: "6mm" } : undefined, children: items.map((t, i) => ((0,jsx_runtime_namespaceObject.jsx)("li", { children: line(t) }, i))) })) : ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-terms", style: p.columns === 2 ? { columnCount: 2, columnGap: "6mm" } : undefined, children: items.map((t, i) => ((0,jsx_runtime_namespaceObject.jsx)("p", { children: line(t) }, i))) }))) : (p.editing && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: p.source === "clauses" ? "The clause library was removed: choose Typed here and type the terms" : "Type the terms, one per line" }))] }));
 }
+// The local clock as an ISO date-time. toISOString() is UTC, which is still yesterday in the early morning east of it.
+function localNow() {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
 function PageNoBlock(p) {
-    const { page } = useRenderState();
-    const today = formatValue(new Date().toISOString(), { key: "", label: "", type: "date", groupLabel: "" }, p.date_format === "auto" ? "date" : p.date_format);
+    const { page, values } = useRenderState();
+    const today = formatValue(values[PRINTED_ON_KEY] || localNow(), { key: "", label: "", type: "date", groupLabel: "" }, p.date_format === "auto" ? "date" : p.date_format);
     const offset = (p.start_at ?? 1) - 1;
     const numbers = { "{page}": (page?.number ?? 1) + offset, "{pages}": (page?.total ?? 1) + offset };
     // data-cms-field lets the Word file use real page-number fields (they follow edits made in Word); a block that
@@ -5082,8 +5327,8 @@ function PinnedMarker({ label, rules, editing, usedKeys }) {
 }
 const align = (a) => (a ? { align: a } : {});
 function BadgesBlock(p) {
-    const { mode, values } = useRenderState();
-    const shown = (p.items || []).filter((b) => b.label && (mode === "names" || !b.when?.key || evaluateCondition(b.when, values)));
+    const state = useRenderState();
+    const shown = (p.items || []).filter((b) => b.label && (state.mode === "names" || !b.when?.key || conditionHolds(state, b.when)));
     if (!shown.length && !p.editing)
         return null;
     return ((0,jsx_runtime_namespaceObject.jsx)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: (0,jsx_runtime_namespaceObject.jsxs)("span", { className: "cms-badges", children: [shown.map((b, i) => ((0,jsx_runtime_namespaceObject.jsx)("span", { className: `cms-badge-print cms-badge-print--${p.look}`, children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: b.label }) }, i))), !shown.length && (0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-placeholder", children: "Add badges in Content" })] }) }));
@@ -5108,6 +5353,18 @@ function MarginTextVisual(p) {
 }
 
 ;// ./src/template-builder/fieldSearch.ts
+// What a picked field adds to the text between { and }: a list prints as its number of items.
+const insertKey = (key, index) => (index[key]?.type === "list" && !key.startsWith("=") ? `=count(${key})` : key);
+function insertField(text, spot, key) {
+    return { text: `${text.slice(0, spot.at)}{${key}}${text.slice(spot.brace ? spot.at + 1 : spot.end)}`, caret: spot.at + key.length + 2 };
+}
+function leaveSearch(text, spot, how) {
+    if (!spot.brace)
+        return { text, caret: spot.at };
+    if (how === "remove_brace" && text[spot.at] === "{")
+        return { text: text.slice(0, spot.at) + text.slice(spot.at + 1), caret: spot.at };
+    return { text, caret: spot.at + 1 };
+}
 // Deleting the search text back to empty returns to the text, leaving the "{" that opened the search.
 function exitOnQueryChange(prev, next) {
     return prev !== "" && next === "" ? "keep_brace" : null;
@@ -5181,6 +5438,10 @@ const useUi = () => useContext(UiContext);
 /* unused harmony import specifier */ var useSyncExternalStore;
 /* unused harmony import specifier */ var fields_cellFocus;
 /* unused harmony import specifier */ var createPortal;
+/* unused harmony import specifier */ var fields_letterAt;
+/* unused harmony import specifier */ var fields_leaveSearch;
+/* unused harmony import specifier */ var fields_insertField;
+/* unused harmony import specifier */ var fields_insertKey;
 /* unused harmony import specifier */ var fields_typedBrace;
 /* unused harmony import specifier */ var fields_spanCells;
 /* unused harmony import specifier */ var fields_insertRow;
@@ -5189,6 +5450,7 @@ const useUi = () => useContext(UiContext);
 /* unused harmony import specifier */ var fields_insertColumn;
 /* unused harmony import specifier */ var fields_shiftColumns;
 /* unused harmony import specifier */ var fields_deleteColumn;
+/* unused harmony import specifier */ var fields_parseClipboardTable;
 /* unused harmony import specifier */ var fields_cellPreview;
 /* unused harmony import specifier */ var fields_styleRange;
 /* unused harmony import specifier */ var fields_setSpan;
@@ -5196,6 +5458,7 @@ const useUi = () => useContext(UiContext);
 /* unused harmony import specifier */ var fields_CONDITION_OPS;
 /* unused harmony import specifier */ var fields_PRINT_ON;
 /* unused harmony import specifier */ var fields_VALUE_FORMATS;
+/* unused harmony import specifier */ var fields_OPTION_PREFIX;
 /* unused harmony import specifier */ var fields_TYPE_QUANTITY;
 /* unused harmony import specifier */ var fields_DEFAULT_LIST_MORE;
 /* unused harmony import specifier */ var fields_checkImageFile;
@@ -5207,6 +5470,7 @@ const useUi = () => useContext(UiContext);
 /* unused harmony import specifier */ var PX_PER;
 /* unused harmony import specifier */ var toPx;
 /* unused harmony import specifier */ var fromPx;
+
 
 
 
@@ -5358,7 +5622,7 @@ function scrollParentBottom(el) {
 // anchor: show the list in a layer next to that element (in its own document, e.g. the canvas frame) instead of under
 // the parent; attach marks the layer as part of the canvas tools so Puck leaves its clicks alone.
 function FieldPopover({ listKey, onPick, onExit, onDismiss, anchor, attach, }) {
-    const { groups, system } = useFields();
+    const { groups, system, index } = useFields();
     const [query, setQuery] = (0,external_react_namespaceObject.useState)("");
     const [active, setActive] = (0,external_react_namespaceObject.useState)(0);
     const [up, setUp] = (0,external_react_namespaceObject.useState)(false);
@@ -5401,7 +5665,7 @@ function FieldPopover({ listKey, onPick, onExit, onDismiss, anchor, attach, }) {
     }, []);
     const flat = (0,external_react_namespaceObject.useMemo)(() => optionGroups(groups, system, () => true, listKey).flatMap((g) => g.options.map((o) => ({ ...o, group: g.label }))), [groups, system, listKey]);
     const shown = flat.filter((o) => matches(o, query)).slice(0, 40);
-    const pick = (o) => o && onPick(o.type === "list" ? `=count(${o.key})` : o.key);
+    const pick = (o) => o && onPick(insertKey(o.key, index));
     const layer = ((0,jsx_runtime_namespaceObject.jsxs)("div", { ref: box, className: `cms-pop${up ? " cms-pop--up" : ""}${anchor ? " cms-pop--floating" : ""}`, role: "listbox", style: anchor ? place ?? { position: "fixed", visibility: "hidden" } : undefined, onMouseDown: (e) => e.target !== e.currentTarget.firstChild && e.preventDefault(), children: [(0,jsx_runtime_namespaceObject.jsx)("input", { ref: input, className: "cms-input", autoFocus: true, placeholder: "Type to find a field", value: query, onBlur: onDismiss, onChange: (e) => {
                     const exit = exitOnQueryChange(query, e.target.value);
                     if (exit)
@@ -5434,7 +5698,6 @@ function TextWithVariables({ value, onChange, multiline, listKey, rows = 4, rich
     const ref = useRef(null);
     // Where the field search was opened: at a typed "{" (brace) or from the { } button over the selection (start..end).
     const [pop, setPop] = useState(null);
-    const setPopAt = (at) => setPop(at === null ? null : { at, end: at + 1, brace: true });
     const text = value || "";
     const focusAt = (caret) => setTimeout(() => {
         const el = ref.current;
@@ -5443,35 +5706,19 @@ function TextWithVariables({ value, onChange, multiline, listKey, rows = 4, rich
             el.setSelectionRange(caret, caret);
         }
     });
-    const insertAt = (at, end, key) => {
-        onChange(`${text.slice(0, at)}{${key}}${text.slice(end)}`);
-        setPopAt(null);
-        focusAt(at + key.length + 2);
-    };
-    const leaveSearch = (how) => {
-        if (!pop)
-            return;
+    const finishSearch = (next) => {
+        if (next.text !== text)
+            onChange(next.text);
         setPop(null);
-        if (!pop.brace)
-            focusAt(pop.at);
-        else if (how === "remove_brace" && text[pop.at] === "{") {
-            onChange(text.slice(0, pop.at) + text.slice(pop.at + 1));
-            focusAt(pop.at);
-        }
-        else
-            focusAt(pop.at + 1);
+        focusAt(next.caret);
     };
+    const leave = (how) => pop && finishSearch(fields_leaveSearch(text, pop, how));
     const openFromButton = () => {
         const el = ref.current;
         const at = el?.selectionStart ?? text.length;
         setPop({ at, end: el?.selectionEnd ?? at, brace: false });
     };
-    const pick = (key) => {
-        if (!pop)
-            return;
-        const insert = index[key]?.type === "list" && !key.startsWith("=") ? `=count(${key})` : key;
-        insertAt(pop.at, pop.brace ? pop.at + 1 : pop.end, insert);
-    };
+    const pick = (key) => pop && finishSearch(fields_insertField(text, pop, fields_insertKey(key, index)));
     const common = {
         ref,
         className: "cms-input",
@@ -5482,7 +5729,7 @@ function TextWithVariables({ value, onChange, multiline, listKey, rows = 4, rich
             const caret = e.target.selectionStart ?? next.length;
             const brace = fields_typedBrace(text, next, caret, e.nativeEvent?.inputType);
             if (brace !== null)
-                setPopAt(brace);
+                setPop({ at: brace, end: brace + 1, brace: true });
             onChange(next);
         },
     };
@@ -5512,7 +5759,7 @@ function TextWithVariables({ value, onChange, multiline, listKey, rows = 4, rich
         apply((t, s, en) => fields_toggleMark(t, s, en, mark));
     };
     const track = (e) => setCaret(e.currentTarget.selectionStart ?? 0);
-    return (_jsxs("div", { className: `cms-twv${readOnly ? "" : " cms-twv--button"}${bar ? " cms-twv--rich" : ""}`, children: [bar, multiline ? _jsx("textarea", { rows: rows, ...common, onKeyDown: keys, onKeyUp: track, onClick: track }) : _jsx("input", { ...common }), !readOnly && (_jsx("button", { type: "button", className: "cms-twv__btn", title: "Insert a field (or type { in the text)", "aria-label": "Insert a field", onMouseDown: (e) => e.preventDefault(), onClick: () => (pop ? setPop(null) : openFromButton()), children: "{ }" })), pop && !readOnly && _jsx(FieldPopover, { listKey: listKey, onPick: pick, onExit: leaveSearch, onDismiss: () => setPop(null) })] }));
+    return (_jsxs("div", { className: `cms-twv${readOnly ? "" : " cms-twv--button"}${bar ? " cms-twv--rich" : ""}`, children: [bar, multiline ? _jsx("textarea", { rows: rows, ...common, onKeyDown: keys, onKeyUp: track, onClick: track }) : _jsx("input", { ...common }), !readOnly && (_jsx("button", { type: "button", className: "cms-twv__btn", title: "Insert a field (or type { in the text)", "aria-label": "Insert a field", onMouseDown: (e) => e.preventDefault(), onClick: () => (pop ? setPop(null) : openFromButton()), children: "{ }" })), pop && !readOnly && _jsx(FieldPopover, { listKey: listKey, onPick: pick, onExit: leave, onDismiss: () => setPop(null) })] }));
 }
 // max: how many conditions the caller keeps (a badge or label rule keeps one).
 function RuleGroupEditor({ value, onChange, listKey, emptyText = "Always – no condition", max, }) {
@@ -5580,7 +5827,7 @@ function TableGridEditor({ grid, tableId, onChange, headerRows, repeatList, repe
     const addCol = (at) => commit({ columns: columns + 1, rows: fields_insertColumn(rows, at), cols: fields_shiftColumns(cols, at, 1) }, undefined, { at, delta: 1 });
     const removeCol = (at) => columns > 1 && commit({ columns: columns - 1, rows: fields_deleteColumn(rows, at), cols: fields_shiftColumns(cols, at, -1) }, undefined, { at, delta: -1 });
     const paste = (r0, c0, text) => {
-        const lines = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+        const lines = fields_parseClipboardTable(text);
         if (lines.length < 2 && lines[0].length < 2)
             return false;
         const needRows = Math.max(rows.length, r0 + lines.length);
@@ -5589,7 +5836,7 @@ function TableGridEditor({ grid, tableId, onChange, headerRows, repeatList, repe
             ...(rows[r] || {}),
             cells: Array.from({ length: needCols }, (_, c) => {
                 const pasted = lines[r - r0]?.[c - c0];
-                return pasted !== undefined && r >= r0 && c >= c0 ? pasted.trim() : rows[r]?.cells[c] ?? "";
+                return pasted !== undefined && r >= r0 && c >= c0 ? pasted : rows[r]?.cells[c] ?? "";
             }),
         }));
         commit({ columns: needCols, rows: next });
@@ -5606,14 +5853,14 @@ function TableGridEditor({ grid, tableId, onChange, headerRows, repeatList, repe
         window.addEventListener("keydown", close);
         return () => window.removeEventListener("keydown", close);
     }, [wide]);
-    const editor = (_jsxs("div", { className: `cms-grid${wide ? " cms-grid--wide" : ""}`, children: [_jsx("div", { className: "cms-grid__scroll", children: _jsxs("div", { className: "cms-grid__table", style: { gridTemplateColumns: `22px repeat(${columns}, minmax(0, 1fr))`, width: `max(100%, ${26 + columns * (minCol + 4)}px)` }, children: [_jsx("span", { className: "cms-grid__corner" }), Array.from({ length: columns }, (_, c) => (_jsx("span", { className: "cms-grid__head", children: String.fromCharCode(65 + c) }, c))), rows.map((row, r) => (_jsx(GridLine, { r: r, cells: row.cells, styles: row.styles, shown: shown(r), repeat: rowList(r) ? (subList && r === subRow ? "sub" : "item") : undefined, selected: inRange, onSelect: (c, shift) => {
+    const editor = (_jsxs("div", { className: `cms-grid${wide ? " cms-grid--wide" : ""}`, children: [_jsx("div", { className: "cms-grid__scroll", children: _jsxs("div", { className: "cms-grid__table", style: { gridTemplateColumns: `22px repeat(${columns}, minmax(0, 1fr))`, width: `max(100%, ${26 + columns * (minCol + 4)}px)` }, children: [_jsx("span", { className: "cms-grid__corner" }), Array.from({ length: columns }, (_, c) => (_jsx("span", { className: "cms-grid__head", children: fields_letterAt(c) }, c))), rows.map((row, r) => (_jsx(GridLine, { r: r, cells: row.cells, styles: row.styles, shown: shown(r), repeat: rowList(r) ? (subList && r === subRow ? "sub" : "item") : undefined, selected: inRange, onSelect: (c, shift) => {
                                 if (shift && anchor)
                                     setFocus({ r, c });
                                 else {
                                     setAnchor({ r, c });
                                     setFocus({ r, c });
                                 }
-                            }, onType: setCell, onPaste: paste, preview: preview, readOnly: readOnly }, r)))] }) }), _jsx("div", { className: "cms-row__hint", children: "Shift-click to select several cells. A cell can span the columns to its right under Column. Paste from Excel or Sheets to fill the grid." }), !readOnly && (_jsxs("div", { className: "cms-grid__actions", children: [_jsx(Button, { size: "small", onClick: () => addRow(focus ? focus.r + 1 : rows.length), children: "+ Row" }), _jsx(Button, { size: "small", onClick: () => addCol(focus ? focus.c + 1 : columns), children: "+ Column" }), _jsx(Button, { size: "small", disabled: !focus || rows.length <= 1, onClick: () => focus && removeRow(focus.r), children: "\u2212 Row" }), _jsx(Button, { size: "small", disabled: !focus || columns <= 1, onClick: () => focus && removeCol(focus.c), children: "\u2212 Column" })] })), editing && (_jsxs("div", { className: "cms-grid__cell", children: [_jsxs("div", { className: "cms-row__label", children: ["Cell ", String.fromCharCode(65 + editing.c), editing.r + 1, rowList(editing.r) && ` · repeats for each ${index[repeatList]?.label ?? repeatList}`] }), _jsx(TextWithVariables, { multiline: true, rows: 3, value: rows[editing.r]?.cells[editing.c] ?? "", listKey: rowList(editing.r) || cols?.[editing.c]?.repeat_list || undefined, onChange: (t) => setCell(editing.r, editing.c, t) })] })), editing && !readOnly && (_jsx(CellSettings, { rows: rows, cols: cols, columns: columns, range: range ?? { r1: editing.r, r2: editing.r, c1: editing.c, c2: editing.c }, at: editing, onRows: (next) => commit({ rows: next }), onCols: (next) => commit({ cols: next }) }))] }));
+                            }, onType: setCell, onPaste: paste, preview: preview, readOnly: readOnly }, r)))] }) }), _jsx("div", { className: "cms-row__hint", children: "Shift-click to select several cells. A cell can span the columns to its right under Column. Paste from Excel or Sheets to fill the grid." }), !readOnly && (_jsxs("div", { className: "cms-grid__actions", children: [_jsx(Button, { size: "small", onClick: () => addRow(focus ? focus.r + 1 : rows.length), children: "+ Row" }), _jsx(Button, { size: "small", onClick: () => addCol(focus ? focus.c + 1 : columns), children: "+ Column" }), _jsx(Button, { size: "small", disabled: !focus || rows.length <= 1, onClick: () => focus && removeRow(focus.r), children: "\u2212 Row" }), _jsx(Button, { size: "small", disabled: !focus || columns <= 1, onClick: () => focus && removeCol(focus.c), children: "\u2212 Column" })] })), editing && (_jsxs("div", { className: "cms-grid__cell", children: [_jsxs("div", { className: "cms-row__label", children: ["Cell ", fields_letterAt(editing.c), editing.r + 1, rowList(editing.r) && ` · repeats for each ${index[repeatList]?.label ?? repeatList}`] }), _jsx(TextWithVariables, { multiline: true, rows: 3, value: rows[editing.r]?.cells[editing.c] ?? "", listKey: rowList(editing.r) || cols?.[editing.c]?.repeat_list || undefined, onChange: (t) => setCell(editing.r, editing.c, t) })] })), editing && !readOnly && (_jsx(CellSettings, { rows: rows, cols: cols, columns: columns, range: range ?? { r1: editing.r, r2: editing.r, c1: editing.c, c2: editing.c }, at: editing, onRows: (next) => commit({ rows: next }), onCols: (next) => commit({ cols: next }) }))] }));
     const size = `${columns} columns · ${rows.length} rows`;
     if (!wide) {
         return (_jsxs(_Fragment, { children: [_jsxs("div", { className: "cms-grid__bar", children: [_jsx("span", { className: "cms-row__hint", children: size }), _jsx(Button, { kind: "link", size: "small", onClick: () => setWide(true), children: "Expand" })] }), editor] }));
@@ -5650,9 +5897,11 @@ function AssetPicker({ value, onChange }) {
     };
     return (_jsxs("div", { className: "cms-assets", children: [assets.length > 0 && (_jsx("div", { className: "cms-assets__grid", children: assets.map((a) => (_jsx("button", { type: "button", className: `cms-assets__item${a.id === value ? " is-active" : ""}`, title: `${a.name} · ${Math.round(a.bytes / 1024)} KB`, disabled: readOnly, onClick: () => onChange(a.id), children: _jsx("img", { src: a.url, alt: a.name }) }, a.id))) })), !readOnly && upload && (_jsxs(_Fragment, { children: [_jsx("input", { ref: input, type: "file", hidden: true, accept: "image/png,image/jpeg,image/svg+xml", "aria-label": "Image file", onChange: (e) => pick(e.target.files?.[0]) }), _jsx(Button, { size: "small", onClick: () => input.current?.click(), disabled: busy, children: busy ? "Uploading…" : "Upload image" })] })), _jsx("div", { className: "cms-row__hint", children: "PNG, JPG or SVG, up to 2 MB." }), error && _jsx("div", { className: "cms-row__hint cms-hint--warn", children: error })] }));
 }
+// The currencies offered to convert to when the host gives none (props.currencies).
 const CURRENCIES = (/* unused pure expression or super */ null && (["USD", "EUR", "INR", "AED", "GBP", "SGD", "CNY", "JPY", "SAR"]));
 // Format, decimals, how zero prints, case and (for amounts) converting the currency. Used by Field and table cells.
 function FormatEditor({ format, options, onChange, amounts, }) {
+    const { currencies = CURRENCIES } = useFields();
     const o = options ?? {};
     const set = (patch) => {
         const next = { ...o, ...patch };
@@ -5692,11 +5941,10 @@ function FormatEditor({ format, options, onChange, amounts, }) {
                         { value: "newline", label: "New line" },
                     ] }) }), _jsx(Toggle, { checked: !!o.as_text, onChange: (as_text) => set({ as_text: as_text || undefined }), label: "Print exactly as stored (no number, date or amount format)" }), _jsx(Toggle, { checked: !!o.new_line_after, onChange: (new_line_after) => set({ new_line_after: new_line_after || undefined }), label: "Start a new line after the value" }), amounts && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Convert currency", hint: "Uses the company's exchange rates in the record. An amount with no rate prints unconverted.", children: _jsx(Select, { value: convMode, options: [
                                 { value: "", label: "Don't convert" },
-                                ...CURRENCIES.map((c) => ({ value: c, label: `To ${c}` })),
+                                ...currencies.map((c) => ({ value: c, label: `To ${c}` })),
                                 { value: "field", label: "To the currency in a field…" },
-                            ], onChange: (v) => set({ convert: !v ? undefined : v === "field" ? { to_key: conv?.to_key ?? "", show_original: conv?.show_original } : { to: v, show_original: conv?.show_original } }) }) }), convMode === "field" && (_jsx(Row, { label: "Currency from", hint: "A currency field, or a print option such as Print in currency.", children: _jsx(VariableSelect, { value: conv?.to_key ?? "", onChange: (to_key) => set({ convert: { ...conv, to_key } }), filter: (v) => v.type === "currency" || v.key.startsWith("option.") }) })), conv && _jsx(Toggle, { checked: !!conv.show_original, onChange: (show_original) => set({ convert: { ...conv, show_original } }), label: "Also print the original amount" })] }))] }));
+                            ], onChange: (v) => set({ convert: !v ? undefined : v === "field" ? { to_key: conv?.to_key ?? "", show_original: conv?.show_original } : { to: v, show_original: conv?.show_original } }) }) }), convMode === "field" && (_jsx(Row, { label: "Currency from", hint: "A currency field, or a print option such as Print in currency.", children: _jsx(VariableSelect, { value: conv?.to_key ?? "", onChange: (to_key) => set({ convert: { ...conv, to_key } }), filter: (v) => v.type === "currency" || v.key.startsWith(fields_OPTION_PREFIX) }) })), conv && _jsx(Toggle, { checked: !!conv.show_original, onChange: (show_original) => set({ convert: { ...conv, show_original } }), label: "Also print the original amount" })] }))] }));
 }
-const letter = (c) => String.fromCharCode(65 + c);
 const BORDER_PRESETS = (/* unused pure expression or super */ null && ([
     { value: "", label: "Table default" },
     { value: "all", label: "All sides", border: { top: "thin", right: "thin", bottom: "thin", left: "thin" } },
@@ -5712,7 +5960,7 @@ const presetOf = (border) => !border ? "" : BORDER_PRESETS.find((b) => b.border 
 function CellSettings({ rows, cols, columns, range, at, onRows, onCols, }) {
     const style = rows[at.r]?.styles?.[at.c] ?? {};
     const multi = range.r1 !== range.r2 || range.c1 !== range.c2;
-    const where = multi ? `Cells ${letter(range.c1)}${range.r1 + 1}–${letter(range.c2)}${range.r2 + 1}` : `Cell ${letter(at.c)}${at.r + 1}`;
+    const where = multi ? `Cells ${fields_letterAt(range.c1)}${range.r1 + 1}–${fields_letterAt(range.c2)}${range.r2 + 1}` : `Cell ${fields_letterAt(at.c)}${at.r + 1}`;
     const span = fields_spanCells(rows[at.r] ?? { cells: [] }, columns).find((s) => s.c === at.c)?.span ?? 1;
     const up = (patch) => onRows(fields_styleRange(rows, range, (old) => {
         const next = { ...(old || {}), ...patch };
@@ -5747,7 +5995,7 @@ function CellSettings({ rows, cols, columns, range, at, onRows, onCols, }) {
                         { value: "top", label: "Top" },
                         { value: "middle", label: "Middle" },
                         { value: "bottom", label: "Bottom" },
-                    ] }) }), _jsx(Row, { label: "Text size", hint: "Slide or type a size in px, or pick a preset (relative to the base text size).", children: _jsx(TextSizeRange, { size: style.size, sizePx: style.size_px, onChange: (patch) => up(patch) }) }), _jsx(Row, { label: "Text colour \u00B7 fill", children: _jsxs("div", { className: "cms-rule__line", children: [_jsx("input", { type: "color", className: "cms-color", "aria-label": "Text colour", value: style.color ?? "#111111", onChange: (e) => up({ color: e.target.value === "#111111" ? undefined : e.target.value }) }), _jsx("input", { type: "color", className: "cms-color", "aria-label": "Fill", value: style.fill ?? "#ffffff", onChange: (e) => up({ fill: e.target.value === "#ffffff" ? undefined : e.target.value }) }), (style.color || style.fill) && (_jsx("button", { type: "button", className: "cms-linkbtn", onClick: () => up({ color: undefined, fill: undefined }), children: "Clear" }))] }) }), _jsx(Row, { label: "Lines", hint: "Lines are shared with the next cell, so remove them on both cells to hide a line.", children: _jsx(Select, { value: preset, options: [...BORDER_PRESETS.map((b) => ({ value: b.value, label: b.label })), ...(preset === "custom" ? [{ value: "custom", label: "Custom" }] : [])], onChange: (v) => v !== "custom" && up({ border: BORDER_PRESETS.find((b) => b.value === v)?.border }) }) }), _jsxs("div", { className: "cms-panel-sub", children: [where, " \u00B7 values"] }), _jsx(FormatEditor, { format: style.format ?? "auto", options: style.format_options, amounts: true, onChange: (format, format_options) => up({ format: format === "auto" ? undefined : format, format_options }) }), _jsx("div", { className: "cms-panel-sub", children: range.r1 === range.r2 ? `Row ${range.r1 + 1}` : `Rows ${range.r1 + 1}–${range.r2 + 1}` }), _jsx(Row, { label: "Minimum height (px)", hint: "0 = as tall as the text.", children: _jsx(PxRange, { value: height, unit: "mm", min: 0, max: 200, label: "Minimum height", onChange: setHeight }) }), _jsxs("div", { className: "cms-panel-sub", children: ["Column ", letter(at.c)] }), _jsx(Row, { label: "This cell spans", hint: "How many columns, starting here. Use it for titles over a group of columns or a long label row.", children: _jsx(NumberInput, { value: span, min: 1, max: columns - at.c, step: 1, onChange: (n) => onRows(rows.map((row, r) => (r === at.r ? fields_setSpan(row, columns, at.c, n) : row))) }) }), _jsx(Row, { label: "Width (px)", hint: "0 = share the space left. Set a width on any column and the relative widths are ignored.", children: _jsx(PxRange, { value: col.width_mm ?? 0, unit: "mm", min: 0, max: 400, label: "Column width", onChange: (width_mm) => setCol({ width_mm }) }) }), _jsx(Row, { label: "Repeat this column for each", hint: "Columns from data: one column per item of the list (e.g. per container type). Its cells can use the item's fields, and lookup() reads a row's value for it, e.g. {=lookup(charge.rates, rate.type, type.code, rate.amount)}.", children: _jsx(VariableSelect, { value: col.repeat_list ?? "", onChange: (repeat_list) => setCol({ repeat_list }), filter: (v) => v.type === "list", allowNone: true }) }), _jsx(Row, { label: "Minimum width (px)", hint: "0 = none. The column never prints narrower, also when columns share the width or are sized to their content.", children: _jsx(PxRange, { value: col.min_width_mm ?? 0, unit: "mm", min: 0, max: 200, label: "Minimum column width", onChange: (min_width_mm) => setCol({ min_width_mm }) }) }), _jsx(Toggle, { checked: !!col.hide_if_empty, onChange: (hide_if_empty) => setCol({ hide_if_empty }), label: "Hide this column when it is empty on every row" }), _jsx(Row, { label: "Show this column only when", hint: "For example, a print option such as Show tax details is Yes.", children: _jsx(RuleGroupEditor, { value: col.show_when, onChange: (show_when) => setCol({ show_when }), emptyText: "Always shown" }) })] }));
+                    ] }) }), _jsx(Row, { label: "Text size", hint: "Slide or type a size in px, or pick a preset (relative to the base text size).", children: _jsx(TextSizeRange, { size: style.size, sizePx: style.size_px, onChange: (patch) => up(patch) }) }), _jsx(Row, { label: "Text colour \u00B7 fill", children: _jsxs("div", { className: "cms-rule__line", children: [_jsx("input", { type: "color", className: "cms-color", "aria-label": "Text colour", value: style.color ?? "#111111", onChange: (e) => up({ color: e.target.value === "#111111" ? undefined : e.target.value }) }), _jsx("input", { type: "color", className: "cms-color", "aria-label": "Fill", value: style.fill ?? "#ffffff", onChange: (e) => up({ fill: e.target.value === "#ffffff" ? undefined : e.target.value }) }), (style.color || style.fill) && (_jsx("button", { type: "button", className: "cms-linkbtn", onClick: () => up({ color: undefined, fill: undefined }), children: "Clear" }))] }) }), _jsx(Row, { label: "Lines", hint: "Lines are shared with the next cell, so remove them on both cells to hide a line.", children: _jsx(Select, { value: preset, options: [...BORDER_PRESETS.map((b) => ({ value: b.value, label: b.label })), ...(preset === "custom" ? [{ value: "custom", label: "Custom" }] : [])], onChange: (v) => v !== "custom" && up({ border: BORDER_PRESETS.find((b) => b.value === v)?.border }) }) }), _jsxs("div", { className: "cms-panel-sub", children: [where, " \u00B7 values"] }), _jsx(FormatEditor, { format: style.format ?? "auto", options: style.format_options, amounts: true, onChange: (format, format_options) => up({ format: format === "auto" ? undefined : format, format_options }) }), _jsx("div", { className: "cms-panel-sub", children: range.r1 === range.r2 ? `Row ${range.r1 + 1}` : `Rows ${range.r1 + 1}–${range.r2 + 1}` }), _jsx(Row, { label: "Minimum height (px)", hint: "0 = as tall as the text.", children: _jsx(PxRange, { value: height, unit: "mm", min: 0, max: 200, label: "Minimum height", onChange: setHeight }) }), _jsxs("div", { className: "cms-panel-sub", children: ["Column ", fields_letterAt(at.c)] }), _jsx(Row, { label: "This cell spans", hint: "How many columns, starting here. Use it for titles over a group of columns or a long label row.", children: _jsx(NumberInput, { value: span, min: 1, max: columns - at.c, step: 1, onChange: (n) => onRows(rows.map((row, r) => (r === at.r ? fields_setSpan(row, columns, at.c, n) : row))) }) }), _jsx(Row, { label: "Width (px)", hint: "0 = share the space left. Set a width on any column and the relative widths are ignored.", children: _jsx(PxRange, { value: col.width_mm ?? 0, unit: "mm", min: 0, max: 400, label: "Column width", onChange: (width_mm) => setCol({ width_mm }) }) }), _jsx(Row, { label: "Repeat this column for each", hint: "Columns from data: one column per item of the list (e.g. per container type). Its cells can use the item's fields, and lookup() reads a row's value for it, e.g. {=lookup(charge.rates, rate.type, type.code, rate.amount)}.", children: _jsx(VariableSelect, { value: col.repeat_list ?? "", onChange: (repeat_list) => setCol({ repeat_list }), filter: (v) => v.type === "list", allowNone: true }) }), _jsx(Row, { label: "Minimum width (px)", hint: "0 = none. The column never prints narrower, also when columns share the width or are sized to their content.", children: _jsx(PxRange, { value: col.min_width_mm ?? 0, unit: "mm", min: 0, max: 200, label: "Minimum column width", onChange: (min_width_mm) => setCol({ min_width_mm }) }) }), _jsx(Toggle, { checked: !!col.hide_if_empty, onChange: (hide_if_empty) => setCol({ hide_if_empty }), label: "Hide this column when it is empty on every row" }), _jsx(Row, { label: "Show this column only when", hint: "For example, a print option such as Show tax details is Yes.", children: _jsx(RuleGroupEditor, { value: col.show_when, onChange: (show_when) => setCol({ show_when }), emptyText: "Always shown" }) })] }));
 }
 // The grid shows a cell's bold, italic, alignment and fill, so styled cells are easy to spot.
 const gridCellLook = (st) => st ? { fontWeight: st.bold ? 600 : undefined, fontStyle: st.italic ? "italic" : undefined, textAlign: st.align, background: st.fill } : undefined;
@@ -5792,7 +6040,7 @@ function PrintOptionsEditor({ options, onChange, usage, }) {
                                     ] }) })), o.type === "text" && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Several lines", hint: "Ops type a block such as an address; it prints with its line breaks.", children: _jsx(Seg, { value: !!o.multiline, onChange: (v) => set(o.id, { multiline: v || undefined }), options: [
                                                 { value: true, label: "Yes" },
                                                 { value: false, label: "No" },
-                                            ] }) }), _jsx(Row, { label: "Default", children: o.multiline ? (_jsx("textarea", { className: "cms-input", rows: 3, readOnly: readOnly, value: String(o.default ?? ""), onChange: (e) => set(o.id, { default: e.target.value }) })) : (_jsx(TextInput, { value: String(o.default ?? ""), onChange: (v) => set(o.id, { default: v }) })) })] })), o.type === "select" && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Choices", hint: "Separate with commas.", children: _jsx(ListInput, { value: o.options || [], onChange: (options) => set(o.id, { options }) }) }), _jsx(Row, { label: "Default", children: _jsx(Select, { value: String(o.default ?? ""), options: [{ value: "", label: "None" }, ...(o.options || []).map((x) => ({ value: x, label: x }))], onChange: (v) => set(o.id, { default: v }) }) })] })), o.type === "record_picker" && (_jsx(Row, { label: "Items of", hint: "Ops tick which items to print; tables over this list show only those.", children: _jsx(VariableSelect, { value: o.source ?? "", filter: (v) => v.type === "list", onChange: (source) => set(o.id, { source }), placeholder: "Pick a list" }) })), o.type === "table_input" && (_jsx(Row, { label: "Columns ops fill in", hint: "Separate with commas. Use the option as a list in a Table.", children: _jsx(ListInput, { value: o.columns || [], onChange: (columns) => set(o.id, { columns }) }) })), o.type === "type_quantity" && _jsx("div", { className: "cms-row__hint", children: "Ops type a container type and quantity, e.g. a CRO before container numbers exist." }), o.type === "letter_head" && _jsx("div", { className: "cms-row__hint", children: "Ops pick a letterhead from the library; it replaces the template's header for that print." }), o.type === "landscape" && _jsx("div", { className: "cms-row__hint", children: "When on, the page prints in landscape." }), ["text", "select", "table_input", "type_quantity", "record_picker"].includes(o.type) && (_jsx(Toggle, { checked: !!o.required, onChange: (required) => set(o.id, { required }), label: "Required: Print stays blocked until it is filled" })), _jsx(Row, { label: "Group", hint: "Options with the same group are shown together when ops print.", children: _jsx(TextInput, { value: o.group ?? "", onChange: (group) => set(o.id, { group: group || undefined }) }) }), _jsx(Row, { label: "Help text", hint: "Shown next to the option when ops print.", children: _jsx(TextInput, { value: o.help ?? "", onChange: (help) => set(o.id, { help: help || undefined }) }) }), _jsx(Row, { label: "Field name", children: _jsx("code", { className: "cms-code", children: `{option.${o.id}}` }) }), !readOnly && (_jsx(Button, { kind: "link", size: "small", danger: true, onClick: () => onChange(options.filter((x) => x.id !== o.id)), children: "Delete this option" }))] }))] }, o.id))), !readOnly && (_jsx(Button, { onClick: () => {
+                                            ] }) }), _jsx(Row, { label: "Default", children: o.multiline ? (_jsx("textarea", { className: "cms-input", rows: 3, readOnly: readOnly, value: String(o.default ?? ""), onChange: (e) => set(o.id, { default: e.target.value }) })) : (_jsx(TextInput, { value: String(o.default ?? ""), onChange: (v) => set(o.id, { default: v }) })) })] })), o.type === "select" && (_jsxs(_Fragment, { children: [_jsx(Row, { label: "Choices", hint: "Separate with commas.", children: _jsx(ListInput, { value: o.options || [], onChange: (options) => set(o.id, { options }) }) }), _jsx(Row, { label: "Default", children: _jsx(Select, { value: String(o.default ?? ""), options: [{ value: "", label: "None" }, ...(o.options || []).map((x) => ({ value: x, label: x }))], onChange: (v) => set(o.id, { default: v }) }) })] })), o.type === "record_picker" && (_jsx(Row, { label: "Items of", hint: "Ops tick which items to print; tables over this list show only those.", children: _jsx(VariableSelect, { value: o.source ?? "", filter: (v) => v.type === "list", onChange: (source) => set(o.id, { source }), placeholder: "Pick a list" }) })), o.type === "table_input" && (_jsx(Row, { label: "Columns ops fill in", hint: "Separate with commas. Use the option as a list in a Table.", children: _jsx(ListInput, { value: o.columns || [], onChange: (columns) => set(o.id, { columns }) }) })), o.type === "type_quantity" && _jsx("div", { className: "cms-row__hint", children: "Ops type a container type and quantity, e.g. a CRO before container numbers exist." }), o.type === "letter_head" && _jsx("div", { className: "cms-row__hint", children: "Ops pick a letterhead from the library; it replaces the template's header for that print." }), o.type === "landscape" && _jsx("div", { className: "cms-row__hint", children: "When on, the page prints in landscape." }), ["text", "select", "table_input", "type_quantity", "record_picker"].includes(o.type) && (_jsx(Toggle, { checked: !!o.required, onChange: (required) => set(o.id, { required }), label: "Required: Print stays blocked until it is filled" })), _jsx(Row, { label: "Group", hint: "Options with the same group are shown together when ops print.", children: _jsx(TextInput, { value: o.group ?? "", onChange: (group) => set(o.id, { group: group || undefined }) }) }), _jsx(Row, { label: "Help text", hint: "Shown next to the option when ops print.", children: _jsx(TextInput, { value: o.help ?? "", onChange: (help) => set(o.id, { help: help || undefined }) }) }), _jsx(Row, { label: "Field name", children: _jsx("code", { className: "cms-code", children: `{${fields_OPTION_PREFIX}${o.id}}` }) }), !readOnly && (_jsx(Button, { kind: "link", size: "small", danger: true, onClick: () => onChange(options.filter((x) => x.id !== o.id)), children: "Delete this option" }))] }))] }, o.id))), !readOnly && (_jsx(Button, { onClick: () => {
                     const id = `opt_${Math.random().toString(36).slice(2, 7)}`;
                     onChange([...options, { id, label: "New print option", type: "yes_no", default: false }]);
                     setOpen(id);
@@ -5823,8 +6071,8 @@ function sliceRows(body, from, to) {
 }
 
 ;// ./src/template-builder/table.tsx
+/* unused harmony import specifier */ var table_groupHolds;
 /* unused harmony import specifier */ var table_listValue;
-/* unused harmony import specifier */ var table_evaluateGroup;
 /* unused harmony import specifier */ var table_wideChunks;
 
 
@@ -5893,7 +6141,7 @@ function annexed(p, state) {
     const a = p.annexure;
     if (!a || a.when !== "more_than" || state.mode !== "values" || !isRepeating(p))
         return false;
-    const items = table_listValue(state.values[p.repeat_list]).filter((item) => table_evaluateGroup(p.only_where, state.values, item));
+    const items = table_listValue(state.values[p.repeat_list]).filter((item) => table_groupHolds(state, p.only_where, item));
     return items.length > Math.max(0, a.max_items || 0);
 }
 // Too-wide tables: mm columns wider than the page. Returns the text scale and the columns as shares of the page, or
@@ -5916,6 +6164,8 @@ function withDataColumns(p, state) {
     const exp = expandColumns(p.grid, p.widths, (key) => listValue(state.values[key]));
     return exp ? { ...p, grid: exp.grid, widths: exp.widths, _col: exp } : p;
 }
+const CARRY_LABELS = { end: "Carried forward", top: "Brought forward" };
+const carryText = (label, total) => (label ? `${label}: ${total}` : total);
 function tableChunks(raw, state) {
     const p = withDataColumns(raw, state);
     if (p.wide?.when_too_wide !== "split")
@@ -5925,10 +6175,10 @@ function tableChunks(raw, state) {
 }
 // "Close up empty cells": in a row, a cell with nothing to print gives its width to the cell before it (or after
 // it when it is the first), so label : value boxes don't leave holes. Rows that are empty throughout stay as they are.
-function closeUp(row, values) {
+function closeUp(row, state) {
     if (row.kind !== "body" && row.kind !== "header")
         return row;
-    const empty = row.cells.map((c) => cellIsEmpty(c.text, c.scope ?? values, c.item));
+    const empty = row.cells.map((c) => cellIsEmpty(state, c.text, c.scope ?? state.values, c.item));
     if (!empty.some(Boolean) || empty.every(Boolean))
         return row;
     const cells = [];
@@ -5946,7 +6196,8 @@ function closeUp(row, values) {
     });
     return { ...row, cells };
 }
-function cellIsEmpty(text, values, item) {
+// A field the user cannot see counts as filled, so a dropped row or column never tells that it is empty.
+function cellIsEmpty(state, text, values, item) {
     const parts = splitTokens(text);
     if (parts.some((p) => p.kind === "formula"))
         return false;
@@ -5955,7 +6206,7 @@ function cellIsEmpty(text, values, item) {
         return false;
     return parts.filter((p) => p.kind === "token").every((p) => {
         const key = p.key;
-        return isEmpty(lookup(values, key, item));
+        return canSee(state, key) && isEmpty(lookup(values, key, item));
     });
 }
 function templateRow(p, r, rowKey, kind, item) {
@@ -5996,14 +6247,14 @@ function joinGroupedHeaders(p, header) {
 function sortItems(items, key, dir) {
     if (!key)
         return items;
-    const sorted = [...items].sort((a, b) => {
+    const sign = dir === "desc" ? -1 : 1;
+    return [...items].sort((a, b) => {
         const x = a[key];
         const y = b[key];
         if (typeof x === "number" && typeof y === "number")
-            return x - y;
-        return String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true });
+            return sign * (x - y);
+        return sign * String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true });
     });
-    return dir === "desc" ? sorted.reverse() : sorted;
 }
 // The row printed after each group, if it is a real row outside the header and the repeating rows.
 function groupTotalRow(p, headerCount, from, to) {
@@ -6020,7 +6271,7 @@ function hiddenColumns(p, state, body) {
         return hidden;
     for (let c = 0; c < p.grid.columns; c++) {
         const col = p.grid.cols?.[c];
-        if (col?.show_when && (col.show_when.rules || []).some((r) => r.key) && !evaluateGroup(col.show_when, state.values)) {
+        if (col?.show_when && (col.show_when.rules || []).some((r) => r.key) && !groupHolds(state, col.show_when)) {
             hidden.add(c);
             continue;
         }
@@ -6031,7 +6282,7 @@ function hiddenColumns(p, state, body) {
             .map((row) => row.cells.find((cell) => cell.col !== undefined && cell.col <= c && c < cell.col + cell.colSpan))
             .filter(Boolean);
         // A cell spanning other columns keeps the column unless it is empty too.
-        if (covering.length && covering.every((cell) => cellIsEmpty(cell.text, cell.scope ?? state.values, cell.item)))
+        if (covering.length && covering.every((cell) => cellIsEmpty(state, cell.text, cell.scope ?? state.values, cell.item)))
             hidden.add(c);
     }
     // "Show at most N columns" without splitting: the columns after the first N shown are left out.
@@ -6063,6 +6314,9 @@ function dropColumns(row, hidden) {
 // extraHidden: columns left out of this part of a too-wide table.
 function tableRows(p, state, extraHidden) {
     const { mode, values, index } = state;
+    // The order and the groups would tell the values of a field the user cannot see.
+    const sortBy = canSee(state, p.sort_by) ? p.sort_by : "";
+    const groupBy = canSee(state, p.group_by) ? p.group_by : "";
     const rows = p.grid.rows;
     const headerCount = Math.min(p.format === "grouped" ? Math.max(2, p.header_rows) : p.header_rows, rows.length);
     const header = joinGroupedHeaders(p, Array.from({ length: headerCount }, (_, r) => templateRow(p, r, `h${r}`, "header")));
@@ -6075,7 +6329,7 @@ function tableRows(p, state, extraHidden) {
     const subLabel = index[p.sub_list]?.label ?? p.sub_list;
     if (p.format === "transposed" && repeating) {
         const items = mode === "values"
-            ? sortItems(listValue(values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, values, item)), p.sort_by, p.sort_dir).map((item, i) => ({ ...item, [ROW_NO]: i + 1 }))
+            ? sortItems(listValue(values[p.repeat_list]).filter((item) => groupHolds(state, p.only_where, item)), sortBy, p.sort_dir).map((item, i) => ({ ...item, [ROW_NO]: i + 1 }))
             : [undefined];
         const all = rows.map((row, r) => ({
             key: `t${r}`,
@@ -6087,7 +6341,7 @@ function tableRows(p, state, extraHidden) {
             ],
         }));
         if (mode === "values" && p.hide_empty_lines)
-            all.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(cell.text, values, cell.item))));
+            all.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(state, cell.text, values, cell.item))));
         return { header: all.filter((r) => r.kind === "header"), body: all.filter((r) => r.kind !== "header"), hidden: new Set() };
     }
     // Sub-table with the item's cells beside its sub-items: the item row and the sub-item row must be next to each
@@ -6116,7 +6370,7 @@ function tableRows(p, state, extraHidden) {
         const subsAll = p.format === "subtable" && p.sub_list ? listValue(item[p.sub_list]) : [];
         // Empty sub-items go before the merge is built, or the merged cell would span rows that are no longer there.
         const subs = beside && mode === "values" && p.hide_empty_rows
-            ? subsAll.filter((sub) => templateRow(p, p.sub_row, "", "body", { ...item, ...sub }).cells.some((c) => !cellIsEmpty(c.text, c.scope ?? values, c.item)))
+            ? subsAll.filter((sub) => templateRow(p, p.sub_row, "", "body", { ...item, ...sub }).cells.some((c) => !cellIsEmpty(state, c.text, c.scope ?? values, c.item)))
             : subsAll;
         if (beside) {
             const parent = templateRow(p, from, `i${i}-p`, "body", item);
@@ -6186,10 +6440,10 @@ function tableRows(p, state, extraHidden) {
             }
             continue;
         }
-        let items = listValue(values[p.repeat_list]).filter((item) => evaluateGroup(p.only_where, values, item));
+        let items = listValue(values[p.repeat_list]).filter((item) => groupHolds(state, p.only_where, item));
         if (p.format === "subtable" && p.sub_list && p.hide_empty_parents)
             items = items.filter((item) => listValue(item[p.sub_list]).length > 0);
-        items = sortItems(items, p.sort_by, p.sort_dir);
+        items = sortItems(items, sortBy, p.sort_dir);
         if (!items.length) {
             if (p.if_none)
                 body.push({ key: "none", kind: "none", cells: [{ text: p.if_none, colSpan: p.grid.columns, rowSpan: 1, th: false }] });
@@ -6198,16 +6452,16 @@ function tableRows(p, state, extraHidden) {
         // Consecutive items with the same Group by value form one group (sort by the same field to gather them).
         const groups = [];
         items.forEach((item, i) => {
-            const value = p.group_by ? item[p.group_by] : undefined;
+            const value = groupBy ? item[groupBy] : undefined;
             const last = groups[groups.length - 1];
-            if (last && (!p.group_by || last.value === value))
+            if (last && (!groupBy || last.value === value))
                 last.items.push(item);
             else
                 groups.push({ value, items: [item], first: i });
         });
         groups.forEach((grp, gi) => {
             if (p.group_by) {
-                const text = p.group_heading ? p.group_heading : !canSee(state, p.group_by) ? (p.rules?.if_cant_see === "blank" ? "" : "Ø") : String(grp.value ?? "—");
+                const text = p.group_heading ? p.group_heading : !groupBy ? (p.rules?.if_cant_see === "blank" ? "" : "Ø") : String(grp.value ?? "—");
                 body.push({ key: `g${gi}`, kind: "group", keepNext: true, cells: [{ text, item: grp.items[0], colSpan: p.grid.columns, rowSpan: 1, th: false }] });
             }
             grp.items.forEach((item, k) => body.push(...itemRows({ ...item, [ROW_NO]: grp.first + k + 1 }, grp.first + k)));
@@ -6220,17 +6474,17 @@ function tableRows(p, state, extraHidden) {
         });
     }
     if (mode === "values" && (p.hide_empty_lines || p.format === "block")) {
-        body.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(cell.text, cell.scope ?? values, cell.item))));
+        body.forEach((row) => row.cells.forEach((cell) => (cell.text = linesWithValues(state, cell.text, cell.scope ?? values, cell.item))));
     }
     let shown = body;
     if (mode === "values" && p.hide_empty_rows) {
-        shown = body.filter((row) => row.kind !== "body" || row.total || row.cells.some((cell) => !cellIsEmpty(cell.text, cell.scope ?? values, cell.item)));
+        shown = body.filter((row) => row.kind !== "body" || row.total || row.cells.some((cell) => !cellIsEmpty(state, cell.text, cell.scope ?? values, cell.item)));
     }
     const hidden = hiddenColumns(p, state, shown);
     extraHidden?.forEach((c) => hidden.add(c));
     const tidy = (r) => {
         const dropped = dropColumns(r, hidden);
-        return mode === "values" && p.close_up_empty ? closeUp(dropped, values) : dropped;
+        return mode === "values" && p.close_up_empty ? closeUp(dropped, state) : dropped;
     };
     return { header: header.map(tidy), body: shown.map(tidy), hidden };
 }
@@ -6288,28 +6542,13 @@ function CellTyping({ text, initial, multiline, listKey, onDone }) {
         el.focus();
         el.setSelectionRange(caret, caret);
     });
-    const pick = (key) => {
-        if (!pop)
-            return;
-        const insert = index[key]?.type === "list" && !key.startsWith("=") ? `=count(${key})` : key;
-        const end = pop.brace ? pop.at + 1 : pop.end;
-        setDraft(`${draft.slice(0, pop.at)}{${insert}}${draft.slice(end)}`);
+    const finishSearch = (next) => {
+        setDraft(next.text);
         setPop(null);
-        focusAt(pop.at + insert.length + 2);
+        focusAt(next.caret);
     };
-    const leave = (how) => {
-        if (!pop)
-            return;
-        setPop(null);
-        if (!pop.brace)
-            focusAt(pop.at);
-        else if (how === "remove_brace" && draft[pop.at] === "{") {
-            setDraft(draft.slice(0, pop.at) + draft.slice(pop.at + 1));
-            focusAt(pop.at);
-        }
-        else
-            focusAt(pop.at + 1);
-    };
+    const pick = (key) => pop && finishSearch(insertField(draft, pop, insertKey(key, index)));
+    const leave = (how) => pop && finishSearch(leaveSearch(draft, pop, how));
     const wrap = (0,external_react_namespaceObject.useRef)(null);
     const finishRef = (0,external_react_namespaceObject.useRef)(finish);
     finishRef.current = finish;
@@ -6463,7 +6702,7 @@ function TableBlock(props) {
                     const cls = [row.repeat ? "cms-table__repeat" : "", row.zebra ? "cms-table__odd" : "", row.total ? "cms-table__total" : ""].filter(Boolean).join(" ");
                     return ((0,jsx_runtime_namespaceObject.jsx)("tr", { "data-row": n, "data-keep": keep, "data-item": row.itemStart ? "1" : undefined, className: cls || undefined, style: height(row), children: row.cells.map((c, j) => cell(c, j, row)) }, row.key));
                 }) })] }));
-    return ((0,jsx_runtime_namespaceObject.jsxs)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: [slice?.continued && !(slice.annex?.role === "annex" && slice.annex.first) && (p.top_text || carried(slice.from) !== null) && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__cont", children: [p.top_text, carried(slice.from) !== null ? `Brought forward: ${carried(slice.from)}` : ""].filter(Boolean).join(" · ") })), slice?.annex?.role === "annex" && slice.annex.first && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-annex-heading", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: fillAnnex(p.annexure?.heading ?? "", slice.annex.letter) }) })), chunks && chunks.length > 1 && slice?.chunk !== undefined && !slice.continued && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__cont cms-table__part", children: (p.wide?.part_label || "Part {part} of {parts}").replace(/\{part\}/g, String(slice.chunk + 1)).replace(/\{parts\}/g, String(chunks.length)) })), live ? ((0,jsx_runtime_namespaceObject.jsxs)("div", { ref: wrapRef, className: "cms-resizable", children: [resizable && (0,jsx_runtime_namespaceObject.jsx)(ColumnResizer, { box: wrapRef, edges: () => edgesOf(wrapRef.current, Array.from(tableRef.current?.querySelectorAll(":scope > colgroup > col") ?? [])), onCommit: commitWidths }), focus?.tableId === p.id && (0,jsx_runtime_namespaceObject.jsx)(GridLabels, { box: wrapRef, table: tableRef }), tableEl] })) : (tableEl), menu && tableRef.current && (0,jsx_runtime_namespaceObject.jsx)(CellMenu, { tableId: p.id, menu: menu, doc: tableRef.current.ownerDocument, onClose: closeMenu }), slice?.annex?.role === "in_place" && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-annex-note", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: fillAnnex(p.annexure?.note ?? "", slice.annex.letter) }) })), slice?.continues && (p.end_text || carried(slice.to) !== null) && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__cont", children: [p.end_text, carried(slice.to) !== null ? `Carried forward: ${carried(slice.to)}` : ""].filter(Boolean).join(" · ") }))] }));
+    return ((0,jsx_runtime_namespaceObject.jsxs)(Block, { rules: p.rules, style: p.style, editing: p.editing, usedKeys: p.usedKeys, children: [slice?.continued && !(slice.annex?.role === "annex" && slice.annex.first) && (p.top_text || carried(slice.from) !== null) && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__cont", children: [p.top_text, carried(slice.from) !== null ? carryText(p.carry_top_label ?? CARRY_LABELS.top, carried(slice.from)) : ""].filter(Boolean).join(" · ") })), slice?.annex?.role === "annex" && slice.annex.first && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-annex-heading", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: fillAnnex(p.annexure?.heading ?? "", slice.annex.letter) }) })), chunks && chunks.length > 1 && slice?.chunk !== undefined && !slice.continued && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__cont cms-table__part", children: (p.wide?.part_label || "Part {part} of {parts}").replace(/\{part\}/g, String(slice.chunk + 1)).replace(/\{parts\}/g, String(chunks.length)) })), live ? ((0,jsx_runtime_namespaceObject.jsxs)("div", { ref: wrapRef, className: "cms-resizable", children: [resizable && (0,jsx_runtime_namespaceObject.jsx)(ColumnResizer, { box: wrapRef, edges: () => edgesOf(wrapRef.current, Array.from(tableRef.current?.querySelectorAll(":scope > colgroup > col") ?? [])), onCommit: commitWidths }), focus?.tableId === p.id && (0,jsx_runtime_namespaceObject.jsx)(GridLabels, { box: wrapRef, table: tableRef }), tableEl] })) : (tableEl), menu && tableRef.current && (0,jsx_runtime_namespaceObject.jsx)(CellMenu, { tableId: p.id, menu: menu, doc: tableRef.current.ownerDocument, onClose: closeMenu }), slice?.annex?.role === "in_place" && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-annex-note", children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: fillAnnex(p.annexure?.note ?? "", slice.annex.letter) }) })), slice?.continues && (p.end_text || carried(slice.to) !== null) && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-table__cont", children: [p.end_text, carried(slice.to) !== null ? carryText(p.carry_end_label ?? CARRY_LABELS.end, carried(slice.to)) : ""].filter(Boolean).join(" · ") }))] }));
 }
 // The table's own width and where it sits when narrower than the page.
 function tableCss(p) {
@@ -6774,18 +7013,13 @@ function siblingsOf(list, id) {
 }
 function SpacerBlock({ id, height_mm, collapse_if_next_hidden, rules, style, editing: isEditing }) {
     const state = useRenderState();
-    const { mode, values, user, content = [] } = state;
+    const { mode, content = [] } = state;
     if (collapse_if_next_hidden && mode === "values" && !isEditing && id) {
         const list = siblingsOf(content, id) ?? [];
         const next = list[list.findIndex((c) => c.props.id === id) + 1];
         if (next) {
-            // Hidden the same way Block hides it: its rule (unless its fallback text prints), its permission, or a field
-            // the user cannot see when it is set to hide.
-            const r = (next.props.rules || {});
-            const permissionOk = !r.permission || !user || user.permissions.includes(r.permission);
-            const ruleOk = !r.show_when || evaluateGroup(r.show_when, values);
-            const fieldHidden = r.if_cant_see === "hide" && componentVariables(next).some((k) => !canSee(state, k));
-            if (!permissionOk || fieldHidden || (!ruleOk && !r.otherwise))
+            const { visible, otherwise } = blockShows(state, next.props.rules, componentVariables(next));
+            if (!visible && !otherwise)
                 return (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, {});
         }
     }
@@ -6966,15 +7200,13 @@ function StaticBlock({ component }) {
     return (0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: def.render({ ...component.props, puck: STATIC_PUCK, editMode: false }) });
 }
 function PinnedLayer({ content, page, total }) {
-    const { mode, values, user } = useRenderState();
+    const state = useRenderState();
     return ((0,jsx_runtime_namespaceObject.jsx)(jsx_runtime_namespaceObject.Fragment, { children: content
             .filter((c) => PINNED_TYPES.includes(c.type))
             .filter((c) => {
             const rules = (c.props.rules || {});
-            if (mode === "values" && !evaluateGroup(rules.show_when, values))
-                return false;
-            // Pinned items are drawn outside Block, so its permission check is made here.
-            if (mode !== "names" && rules.permission && user && !user.permissions.includes(rules.permission))
+            // Pinned items are drawn outside Block, so its rule and permission checks are made here.
+            if ((state.mode === "values" && !groupHolds(state, rules.show_when)) || !holds(state, rules.permission))
                 return false;
             const on = rules.print_on ?? "once";
             if (on === "first" || on === "once")
@@ -7009,7 +7241,7 @@ function LetterheadBlock(p) {
         const text = p[k];
         if (!show[k] || !text)
             return null;
-        if (mode === "values" && /\{[^{}]+\}/.test(text) && text.match(/\{([^{}=\s]+)\}/g)?.every((t) => isEmpty(values[t.slice(1, -1)])))
+        if (mode === "values" && /\{[^{}]+\}/.test(text) && text.match(/\{([^{}=\s]+)\}/g)?.every((t) => canSee(state, t.slice(1, -1)) && isEmpty(values[t.slice(1, -1)])))
             return null;
         return ((0,jsx_runtime_namespaceObject.jsx)("div", { className: `cms-lh__${k}`, children: (0,jsx_runtime_namespaceObject.jsx)(TokenText, { text: text }) }, k));
     };
@@ -7249,6 +7481,8 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
         canvasSheets.set(next.sheets);
     };
     (0,external_react_namespaceObject.useLayoutEffect)(layout);
+    const latestLayout = (0,external_react_namespaceObject.useRef)(layout);
+    latestLayout.current = layout;
     (0,external_react_namespaceObject.useEffect)(() => {
         if (!live || !bodyRef.current)
             return;
@@ -7257,26 +7491,26 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
         // Next frame, not inside the callback: resizing there makes the browser report a "ResizeObserver loop" error.
         const schedule = () => {
             cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(layout);
+            frame = requestAnimationFrame(() => latestLayout.current());
         };
         const observer = new ResizeObserver(schedule);
         const body = bodyRef.current;
         // The blocks themselves, not only the drop zone: the layout stretches the zone to the last sheet, so a block added,
         // removed or grown on an earlier sheet does not change the zone's size.
-        const watch = () => {
-            observer.disconnect();
-            observer.observe(body);
-            Array.from(body.children).forEach((zone) => {
-                observer.observe(zone);
-                Array.from(zone.children).forEach((block) => observer.observe(block));
-            });
-        };
-        watch();
         const added = new MutationObserver(() => {
             watch();
             schedule();
         });
-        Array.from(body.children).forEach((zone) => added.observe(zone, { childList: true }));
+        const watch = () => {
+            observer.disconnect();
+            added.disconnect();
+            [body, ...Array.from(body.children)].forEach((zone) => {
+                observer.observe(zone);
+                added.observe(zone, { childList: true });
+            });
+            Array.from(body.children).forEach((zone) => Array.from(zone.children).forEach((block) => observer.observe(block)));
+        };
+        watch();
         // A drag starting or ending (dropped or cancelled): lay out again once it is over.
         const dragging = new MutationObserver(schedule);
         dragging.observe(body.ownerDocument.documentElement, { attributes: true, subtree: true, attributeFilter: ["data-puck-dragging"] });
@@ -7286,7 +7520,7 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
             added.disconnect();
             dragging.disconnect();
         };
-    });
+    }, [live]);
     const sheetBg = live
         ? {
             background: `repeating-linear-gradient(to bottom, #fff 0, #fff ${height}mm, var(--cms-sheet-gap, #dfe2e8) ${height}mm, var(--cms-sheet-gap, #dfe2e8) ${height + (/* inlined export .SHEET_GAP_MM */8)}mm)`,
@@ -7308,219 +7542,6 @@ function PageFrame({ root, children, sheets: asSheets = false }) {
                     return ((0,jsx_runtime_namespaceObject.jsxs)("div", { children: [i > 0 && headerMm > 1 && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-reserve", style: { top: `${top + root.margin_mm}mm`, height: `${headerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }, children: "Header prints here" })), footerMm > 1 && ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-reserve", style: { top: `${top + height - root.margin_mm - footerMm}mm`, height: `${footerMm}mm`, left: `${root.margin_mm}mm`, right: `${root.margin_mm}mm` }, children: "Footer prints here" }))] }, `r${i}`));
                 }), live &&
                 Array.from({ length: sheets }, (_, i) => ((0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-sheet-label", style: { top: `${i * (height + (/* inlined export .SHEET_GAP_MM */8)) + height}mm` }, children: sheetLabel(pages.sheetPages, i) }, i))), guides && (0,jsx_runtime_namespaceObject.jsx)("div", { className: "cms-guides", style: { inset: isPart ? `2mm ${root.margin_mm}mm` : `${root.margin_mm}mm` } }), !isPart && content.some((c) => c.type === "Watermark") && (0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Watermark"), page: 1, total: 1 }), (0,jsx_runtime_namespaceObject.jsx)(RenderContext.Provider, { value: { ...state, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: (0,jsx_runtime_namespaceObject.jsx)("div", { ref: bodyRef, className: "cms-page__body", children: children }) }), !isPart && content.some((c) => c.type === "Stamp" || c.type === "MarginText") && ((0,jsx_runtime_namespaceObject.jsx)(PinnedLayer, { content: content.filter((c) => c.type === "Stamp" || c.type === "MarginText"), page: 1, total: 1 }))] }));
-}
-
-;// ./src/template-builder/pager.ts
-const WHOLE = { from: 0, to: Number.MAX_SAFE_INTEGER, continued: false, continues: false };
-const annexLetter = (i) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
-const bandCase = (index, total) => (total === 1 ? "single" : index === 0 ? "first" : index === total - 1 ? "last" : "middle");
-function planPages(input, m) {
-    const { usable, minLeft, contText, blocks, pagedBands } = input;
-    const h = m.height;
-    const bands = (id, designPage) => h(pagedBands ? `bands-${id}-p${designPage}` : `bands-${id}`);
-    const indexed = blocks.map((b, index) => ({ ...b, index }));
-    const every = indexed.filter((b) => b.printOn === "every");
-    const notFirst = indexed.filter((b) => b.printOn === "not_first");
-    const last = indexed.filter((b) => b.printOn === "last");
-    const body = indexed.filter((b) => b.printOn === "once" || b.printOn === "first");
-    const sum = (list) => list.reduce((s, b) => s + h(b.id), 0);
-    const onDesign = (designPage) => (b) => !b.pages || b.pages.includes(designPage);
-    // Until the content runs out, a page is the first or a middle one; the last page is checked at the end.
-    const capacity = (pageIndex, designPage) => usable -
-        bands(pageIndex === 0 ? "first" : "middle", designPage) -
-        sum(every.filter(onDesign(designPage))) -
-        (pageIndex > 0 ? sum(notFirst.filter(onDesign(designPage))) : 0);
-    let designPage = 1;
-    const pages = [{ items: [], designPage }];
-    let left = capacity(0, designPage);
-    const current = () => pages[pages.length - 1];
-    const newPage = () => {
-        pages.push({ items: [], designPage });
-        left = capacity(pages.length - 1, designPage);
-    };
-    // A block that is never split: on this page if it fits, otherwise on the next one.
-    const placeWhole = (item, height) => {
-        if (current().items.length && height > left)
-            newPage();
-        current().items.push(item);
-        left -= height;
-    };
-    const annexes = [];
-    body.forEach((b) => {
-        if (b.type === "PageBreak") {
-            designPage += 1;
-            newPage();
-            return;
-        }
-        if (current().items.length && minLeft && left < minLeft)
-            newPage();
-        const t = b.table;
-        // A too-wide table set to split: each column part prints in turn, the later ones from a new page.
-        const parts = t ? m.parts(b.id) : 0;
-        if (parts > 1) {
-            for (let k = 0; k < parts; k++) {
-                if (k > 0)
-                    newPage();
-                placeTable(b, undefined, 0, k);
-            }
-            return;
-        }
-        const overflows = !!t && t.annexWhenOverflowing && h(b.id) > left;
-        if (t && (t.annexed || overflows)) {
-            const letter = annexLetter(annexes.length);
-            const measured = m.table(b.id);
-            const rows = measured?.rows ?? [];
-            const head = measured?.head ?? 0;
-            const note = h(`${b.id}:note`);
-            // "Keep the first items here": rows up to the first row of item number maxItems + 1, or, when the table goes
-            // to the annexure because it doesn't fit, the whole items that fit above the note.
-            const starts = rows.map((r, i) => (r.item ? i : -1)).filter((i) => i >= 0);
-            let cut = -1;
-            if (t.keepFirst && overflows) {
-                let room = left - head - note;
-                let fit = 0;
-                rows.forEach((r, i) => {
-                    room -= r.h;
-                    if (room >= 0)
-                        fit = i + 1;
-                });
-                cut = [...starts].reverse().find((s) => s > 0 && s <= fit) ?? -1;
-            }
-            else if (t.keepFirst)
-                cut = starts[Math.max(0, t.maxItems ?? 0)] ?? -1;
-            if (cut > 0) {
-                const height = head + rows.slice(0, cut).reduce((s, r) => s + r.h, 0) + note;
-                annexes.push({ b, letter, from: cut });
-                placeWhole({ index: b.index, slice: { from: 0, to: cut, continued: false, continues: false, annex: { letter, role: "in_place" } } }, height);
-                return;
-            }
-            annexes.push({ b, letter, from: 0 });
-            placeWhole({ index: b.index, slice: { ...WHOLE, annex: { letter, role: "note" } } }, note);
-            return;
-        }
-        if (!t) {
-            placeWhole({ index: b.index }, h(b.id));
-            return;
-        }
-        placeTable(b);
-    });
-    const lastIndex = pages.length - 1;
-    const lastBands = bands(bandCase(lastIndex, pages.length + (annexes.length ? 1 : 0)), designPage) - bands(lastIndex === 0 ? "first" : "middle", designPage);
-    if (sum(last) + Math.max(0, lastBands) > left + 0.5)
-        newPage();
-    const bodyEnd = pages.length - 1;
-    // Each annexure starts on a new page after the document, with its heading, and runs on like any long table.
-    annexes.forEach(({ b, letter, from }) => {
-        newPage();
-        placeTable(b, letter, from);
-    });
-    // The annexures were placed with middle-page room, but the final page prints the last-page bands: when they do not
-    // fit under the last annexure rows, the bands get a page of their own.
-    if (annexes.length && bands("last", designPage) - bands("middle", designPage) > left + 0.5)
-        newPage();
-    return { pages, bodyEnd };
-    // Places a table, split between rows across pages. annexLetterOf: as an annexure (its own measured box);
-    // chunk: one column part of a too-wide table.
-    function placeTable(b, annexLetterOf, startRow = 0, chunk) {
-        const key = chunk !== undefined ? `${b.id}#${chunk}` : annexLetterOf ? `${b.id}:annex` : b.id;
-        const full = h(key);
-        const t = b.table;
-        const measured = m.table(key);
-        const rows = measured?.rows ?? [];
-        const maxFirst = !annexLetterOf && t.maxFirstPage && t.maxFirstPage > 0 && rows.length > t.maxFirstPage ? t.maxFirstPage : 0;
-        const annex = (first) => ({
-            ...(annexLetterOf ? { annex: { letter: annexLetterOf, role: "annex", first } } : {}),
-            ...(chunk !== undefined ? { chunk } : {}),
-        });
-        // From startRow: an annexure whose first items print in place starts after them.
-        const whole = () => annexLetterOf || chunk !== undefined || startRow ? { index: b.index, slice: { ...WHOLE, from: startRow, ...annex(true) } } : { index: b.index };
-        const wholeHeight = full - rows.slice(0, startRow).reduce((s, r) => s + r.h, 0);
-        if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1, designPage)))) {
-            current().items.push(whole());
-            left -= full;
-            return;
-        }
-        if (!rows.length || t.keepTogether) {
-            if (current().items.length)
-                newPage();
-            current().items.push(whole());
-            left -= wholeHeight;
-            return;
-        }
-        const head = measured?.head ?? 0;
-        const heights = rows.map((r) => r.h);
-        // A group heading, or an item with sub-items merged beside it, never ends a page.
-        const isGroup = rows.map((r) => !!(r.group || r.keep));
-        // Group headings do not count towards "most rows on the first page".
-        const isHeading = rows.map((r) => !!r.group);
-        const extra = full - head - heights.reduce((s, x) => s + x, 0);
-        // The height of the kept-together run of rows (not group headings) that row i belongs to, its last row included.
-        const keptRunHeight = (i) => {
-            let start = i;
-            while (start > 0 && isGroup[start - 1] && !isHeading[start - 1])
-                start--;
-            let end = i;
-            while (end < heights.length - 1 && isGroup[end] && !isHeading[end])
-                end++;
-            return heights.slice(start, end + 1).reduce((s, x) => s + x, 0);
-        };
-        const cont = t.repeating ? contText : 0;
-        const keepN = Math.max(1, Math.floor(t.keepRows ?? 1));
-        let from = startRow;
-        while (from < heights.length) {
-            const continued = from > 0;
-            let room = left - extra - (continued && t.repeatHeader ? head : continued ? 0 : head) - (continued ? cont : 0);
-            let to = from;
-            let counted = 0;
-            while (to < heights.length && (continued || !maxFirst || counted < maxFirst || isHeading[to]) && heights[to] <= room - (to + 1 < heights.length ? cont : 0)) {
-                if (!isHeading[to])
-                    counted++;
-                room -= heights[to];
-                to++;
-            }
-            // A group heading never ends a page: it moves to the next page with its first row. So does an item with
-            // sub-items merged beside it, unless it is longer than a third of a page: it then splits, and the next page
-            // prints its merged cells again (as a browser splits a long merged cell).
-            const unorphan = () => {
-                while (to < heights.length && to - 1 >= from && isGroup[to - 1]) {
-                    if (!isHeading[to - 1] && keptRunHeight(to - 1) > capacity(pages.length - 1, designPage) / 3)
-                        break;
-                    to--;
-                    room += heights[to];
-                }
-            };
-            unorphan();
-            // "Keep at least N rows together": too few rows at the bottom of a page move on with the rest, and too few
-            // left for the next page pull rows over from this one.
-            if (keepN > 1 && to < heights.length && to > from) {
-                if (to - from < keepN) {
-                    if (current().items.length)
-                        to = from;
-                }
-                else if (heights.length - to < keepN) {
-                    const back = Math.max(from + keepN, heights.length - keepN);
-                    while (to > back) {
-                        to--;
-                        room += heights[to];
-                    }
-                    unorphan();
-                }
-            }
-            if (to === from) {
-                if (current().items.length) {
-                    newPage();
-                    continue;
-                }
-                to = from + 1;
-            }
-            current().items.push({ index: b.index, slice: { from, to, continued, continues: to < heights.length, ...annex(from === startRow) } });
-            if (to < heights.length)
-                newPage();
-            else
-                left = room;
-            from = to;
-        }
-    }
 }
 
 ;// ./src/template-builder/paginate.tsx
@@ -7752,7 +7773,8 @@ function PlanPages({ content, root, plan }) {
 }
 
 ;// ./src/template-builder/server.ts
-// Server entry (Node, no DOM): renders a design with a record's values to printable HTML with the builder's own blocks.
+// Renders a design with a record's values to printable HTML with the builder's own blocks, without a DOM. The print page
+// (printPage.tsx) uses it in Chrome; the tests use its Node build, which is not part of the package's exports.
 // Node has no layout, so the pages flow (Chrome breaks them) unless `plan`, the pages a browser measured, is passed.
 
 
@@ -7834,19 +7856,14 @@ function renderHtml(design, values, options = {}) {
             `thead{display:table-header-group}tr{break-inside:avoid}`;
     return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(options.title ?? "Document")}</title><style>${css}\n${pageCss}</style></head><body>${markup}</body></html>`;
 }
+// The rest is for the tests, which run against the built file (server.cjs).
 
 
-// The rule evaluator and value formatting the builder uses, for a service that decides visibility before rendering.
-
-
-// The component types and the props a new block of each type starts with (for tests and for building designs).
 const COMPONENT_TYPES = Object.keys(builderConfig.components);
 function componentDefaults(type) {
     const c = builderConfig.components[type];
     return JSON.parse(JSON.stringify(c?.defaultProps ?? {}));
 }
-
-
 
 })();
 

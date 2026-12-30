@@ -150,6 +150,7 @@ export type CmsTemplateBuilderProps = {
     readOnly?: boolean;
     invalidVariables?: string[];
     filterFacts?: Record<string, string[]>;
+    currencies?: string[];
     height?: string;
     ui?: CmsUi;
 };

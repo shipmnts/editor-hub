@@ -50,5 +50,5 @@ export type PagerPlan = {
     }[];
     bodyEnd: number;
 };
-export declare const annexLetter: (i: number) => string;
+export declare const letterAt: (i: number) => string;
 export declare function planPages(input: PagerInput, m: PagerMeasures): PagerPlan;

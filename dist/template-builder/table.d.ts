@@ -71,6 +71,8 @@ export type TableProps = {
     header_fill: string;
     end_text: string;
     top_text: string;
+    carry_end_label?: string;
+    carry_top_label?: string;
     group_heading?: string;
     group_total_row?: number;
     hide_empty_rows?: boolean;
@@ -139,12 +141,16 @@ export type TableWide = {
 export declare const annexureDefaults: () => TableAnnexure;
 export declare const fillAnnex: (text: string, letter: string) => string;
 export declare const annexWhenOverflowing: (p: TableProps, state: Pick<RenderState, "mode">) => boolean;
-export declare function annexed(p: TableProps, state: Pick<RenderState, "mode" | "values">): boolean;
+export declare function annexed(p: TableProps, state: RenderState): boolean;
 export declare function shrinkPlan(p: TableProps, visible: number[], printable?: number, basePt?: number): {
     scale: number;
     widths: string[];
 } | null;
 export declare function withDataColumns<T extends TableProps>(p: T, state: Pick<RenderState, "mode" | "values">): T;
+export declare const CARRY_LABELS: {
+    end: string;
+    top: string;
+};
 export declare function tableChunks(raw: TableProps, state: RenderState): number[][];
 export declare function groupTotalRow(p: TableProps, headerCount: number, from: number, to: number): number | null;
 export declare function tableRows(p: TableProps, state: RenderState, extraHidden?: Set<number>): {

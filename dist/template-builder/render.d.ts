@@ -2,7 +2,7 @@ import type { TableEdit } from "./grid";
 import type { FormatOptions } from "./formats";
 import { type CSSProperties, type ReactNode } from "react";
 import type { CmsComponentData, CmsPagePart, CmsPreviewUser, CmsValues } from "./types";
-import { type NumberGrouping, type RenderMode, type Rules, type ValueFormat, type VariableIndex } from "./values";
+import { type Condition, type NumberGrouping, type RenderMode, type RuleGroup, type Rules, type ValueFormat, type VariableIndex } from "./values";
 export type TableSlice = {
     from: number;
     to: number;
@@ -21,6 +21,7 @@ export type RenderState = {
     index: VariableIndex;
     invalid: string[];
     user?: CmsPreviewUser;
+    unrestricted?: boolean;
     parts: {
         headers: CmsPagePart[];
         footers: CmsPagePart[];
@@ -75,7 +76,16 @@ export type BlockStyle = {
 export declare const SIZE_EM: Record<Size, number>;
 export declare function fontSizeCss(size?: Size, sizePx?: number): string | undefined;
 export declare function styleCss(style?: BlockStyle): CSSProperties;
+export declare const holds: (state: RenderState, permission?: string) => boolean;
 export declare function canSee(state: RenderState, key: string): boolean;
+export declare const canSeeFormula: (state: RenderState, expr: string) => boolean;
+export declare const groupHolds: (state: RenderState, group?: RuleGroup, item?: CmsValues) => boolean;
+export declare const conditionHolds: (state: RenderState, cond: Condition) => boolean;
+export declare function blockShows(state: RenderState, rules: Rules | undefined, usedKeys: string[]): {
+    ruleOk: boolean;
+    visible: boolean;
+    otherwise: string | undefined;
+};
 export declare function Chip({ k }: {
     k: string;
 }): import("react").JSX.Element;
@@ -91,7 +101,7 @@ export declare function TokenText({ text, item, format, options, mask, values: s
     mask?: Rules["if_cant_see"];
     values?: CmsValues;
 }): import("react").JSX.Element;
-export declare function linesWithValues(text: string, values: CmsValues, item?: CmsValues): string;
+export declare function linesWithValues(state: RenderState, text: string, values?: CmsValues, item?: CmsValues): string;
 export declare function Block({ rules, style, editing, usedKeys, children, className, as, }: {
     rules?: Rules;
     style?: BlockStyle;
