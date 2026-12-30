@@ -24,7 +24,7 @@
     "start": "webpack-dev-server --open --mode development",
     "watch": "webpack --watch --mode development",
     "test": "TZ=America/Los_Angeles node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \"tests/**/*.test.mts\"",
-    "test:server": "webpack --mode production --config-name template-builder-server --config-name template-builder-css && node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/template-builder/server.test.mts"
+    "test:server": "webpack --mode production --config-name template-builder-server --config-name template-builder-css && TZ=America/Los_Angeles node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/template-builder/server.test.mts"
   },
   "repository": {
     "type": "git",

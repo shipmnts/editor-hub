@@ -663,3 +663,9 @@ test("a design from a newer builder is refused, one without a version prints", (
   assert.match(server.renderHtml({ ...hello, schema_version: server.SCHEMA_VERSION }, {}, { fragment: true }), /Hello/);
   assert.throws(() => server.renderHtml({ ...hello, schema_version: server.SCHEMA_VERSION + 1 }, {}), /newer builder/);
 });
+
+test("a page number block that prints {today} asks for the host's print date", () => {
+  const used = (text: string) => server.variablesUsed(designOf([{ type: "PageNo", props: { id: "p", text } }]));
+  assert.ok(used("{today}").includes("document.printed_on"));
+  assert.ok(!used("{page} / {pages}").includes("document.printed_on"));
+});

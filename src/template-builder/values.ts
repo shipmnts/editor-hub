@@ -373,6 +373,7 @@ function keysIn(value: unknown, into: Set<string>) {
 export function componentVariables(component: CmsComponentData): string[] {
   const keys = new Set<string>();
   keysIn(component.props, keys);
+  if (component.type === "PageNo" && String(component.props.text ?? "").includes("{today}")) keys.add(PRINTED_ON_KEY);
   return [...keys];
 }
 
