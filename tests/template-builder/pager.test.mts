@@ -108,6 +108,10 @@ test("an annexure that keeps its first items in place", () => {
   assert.equal(plan.pages[1].items[0].slice?.from, 4);
 });
 
+test("letters go on after Z", () => {
+  assert.deepEqual([0, 25, 26, 51, 52].map(letterAt), ["A", "Z", "AA", "AZ", "BA"]);
+});
+
 test("a kept-together annexure or block longer than a page adds no empty page after it", () => {
   const t = { head: 0, rows: rows(11, 100) };
   const annex = planPages(input([table("t", { annexed: true }, { keepTogether: true })]), measures({ "t:note": 15 }, { t, "t:annex": t }));

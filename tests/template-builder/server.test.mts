@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { PUCK_VERSION } from "../../src/template-builder/version.ts";
 import { bundle, server } from "./serverEntry.mts";
 
 const design = {
@@ -522,6 +523,20 @@ test("{today} prints the host's print date, or the local date, never the UTC one
   // The tests run in Los Angeles, where it is still the 4th.
   assert.equal(text({}), "04-Jan-2026");
   assert.equal(text({ "document.printed_on": "2026-01-05" }), "05-Jan-2026");
+});
+
+test("designs are saved with the installed Puck version", () => {
+  const { version } = JSON.parse(readFileSync(new URL("../../node_modules/@puckeditor/core/package.json", import.meta.url), "utf8"));
+  assert.equal(PUCK_VERSION, version);
+});
+
+test("a descending sort keeps equal items in the record's order", () => {
+  const vars = [{ label: "Order", variables: [{ key: "order.items", label: "Items", type: "list", fields: [{ key: "item.name", label: "Name", type: "text" }, { key: "item.qty", label: "Qty", type: "number" }] }] }];
+  const grid = { columns: 1, rows: [{ cells: ["{item.name}"] }] };
+  const d = designOf([{ type: "Table", props: { ...server.componentDefaults("Table"), id: "t", format: "rows", header_rows: 0, repeat_list: "order.items", repeat_from: 0, repeat_to: 0, grid, sort_by: "item.qty", sort_dir: "desc" } }]);
+  const items = [["Ant", 1], ["Bee", 2], ["Cat", 1]].map(([name, qty]) => ({ "item.name": name, "item.qty": qty }));
+  const html: string = server.renderHtml({ content: d }, { "order.items": items }, { fragment: true, variables: vars });
+  assert.deepEqual(html.match(/Ant|Bee|Cat/g), ["Bee", "Ant", "Cat"]);
 });
 
 test("without a user, restricted fields and blocks are hidden", () => {

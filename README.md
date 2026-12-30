@@ -45,6 +45,12 @@ To use Editor Hub in your project during development, follow these steps:
 
    Facing some error regarding ssl legacy/digital envelope routine: try `export NODE_OPTIONS=--openssl-legacy-provider` and then rebuild.
 
+   The build also makes the template builder's print page, which carries its own React. React is a peer dependency and is not installed here, so point `BUNDLED_REACT_DIR` at a `node_modules` folder that has `react` and `react-dom` 18:
+
+   ```bash
+   BUNDLED_REACT_DIR=../your-app/node_modules yarn build
+   ```
+
 4. Link the package locally:
 
    ```bash
@@ -191,6 +197,17 @@ We welcome contributions and feedback from the community to help shape the futur
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## Template builder
+
+`editor-hub/template-builder` is a drag-and-drop builder for printed documents, separate from the rich text editor. It needs React 18 (the rich text editor also runs on 16 and 17).
+
+```jsx
+import { CmsTemplateBuilder } from "editor-hub/template-builder";
+import "editor-hub/template-builder/style.css";
+```
+
+`yarn playground` opens it on a local page with sample data, `yarn test` runs its tests, and `yarn check:dist` tells whether the committed `dist/` was built from the current sources. The tests and the playground need React 18 as well: see `NODE_PATH` in `tests/template-builder/serverEntry.mts` and `PLAYGROUND_REACT_DIR` in `webpack.playground.js`.
 
 ## Acknowledgments
 

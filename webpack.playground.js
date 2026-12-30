@@ -1,7 +1,7 @@
 // `yarn playground`: the template builder on a local page with neutral sample data (playground/main.tsx).
 // React is a peer dependency (an app provides it; a copy inside editor-hub would break hooks once it is yarn-linked
 // into that app), so point PLAYGROUND_REACT_DIR at a node_modules folder that has react and react-dom 18, e.g.
-//   PLAYGROUND_REACT_DIR=../mono-operations/node_modules yarn playground
+//   PLAYGROUND_REACT_DIR=../your-app/node_modules yarn playground
 const path = require("path");
 
 const reactDir = process.env.PLAYGROUND_REACT_DIR ? path.resolve(process.env.PLAYGROUND_REACT_DIR) : null;

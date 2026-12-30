@@ -181,6 +181,6 @@ export type CmsTemplatePreviewProps = {
   pageParts?: { headers: CmsPagePart[]; footers: CmsPagePart[] };
   // Without a user, fields and blocks that need a permission are hidden.
   user?: CmsPreviewUser;
-  // Called with the measured pages; pass it to the server's renderHtml (plan) to print the same pages.
+  // Called with the measured pages; the plan renderHtml (server.ts) prints the same pages from.
   onPlan?: (plan: CmsPagePlan) => void;
 };

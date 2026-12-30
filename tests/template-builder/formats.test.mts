@@ -50,8 +50,7 @@ test("currency conversion goes through the base currency; a missing rate gives n
   assert.equal(convertAmount(10, "USD", "INR", rates, 80), 800);
 });
 
-test("weights and volumes print in another unit only when the value carries its unit", async () => {
-  const { convertUnit } = await import("../../src/template-builder/formats.ts");
+test("weights and volumes print in another unit only when the value carries its unit", () => {
   const lb = convertUnit(1000, "KGS", "lb")!;
   assert.equal(lb.unit, "LBS");
   assert.equal(Math.round(lb.value * 100) / 100, 2204.62);

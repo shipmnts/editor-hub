@@ -13,10 +13,6 @@
     "./template-builder/style.css": "./dist/template-builder/style.css",
     "./template-builder/docx-page.js": "./dist/template-builder/docx-page.js",
     "./template-builder/print-page.js": "./dist/template-builder/print-page.js",
-    "./template-builder/server": {
-      "types": "./dist/template-builder/server.d.ts",
-      "require": "./dist/template-builder/server.cjs"
-    },
     "./package.json": "./package.json"
   },
   "scripts": {

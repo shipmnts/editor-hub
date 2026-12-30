@@ -148,7 +148,7 @@ const templateBuilderCss = {
   performance: { hints: false },
 };
 
-// Node entry for docgen-render: renders a design to HTML with react-dom/server. Puck and the browser-only builder are
+// The Node build of server.ts, for the tests only: renders a design to HTML with react-dom/server. Puck and the browser-only builder are
 // never part of it; React stays a peer dependency like the browser builds.
 const templateBuilderServer = {
   name: "template-builder-server",
@@ -187,10 +187,10 @@ const templateBuilderDocxPage = {
   performance: { hints: false },
 };
 
-// The print page for docgen's Grover (see src/template-builder/printPage.tsx): one self-contained script that runs in
+// The print page a service opens in headless Chrome (see src/template-builder/printPage.tsx): one self-contained script that runs in
 // Chrome with nothing else loaded, so unlike the library builds it carries its own React. React is a peer dependency
 // of editor-hub and is not installed here; BUNDLED_REACT_DIR names a node_modules folder with react and react-dom 18
-// to take it from, e.g. BUNDLED_REACT_DIR=../mono-operations/node_modules yarn build. Puck is never part of it.
+// to take it from, e.g. BUNDLED_REACT_DIR=../your-app/node_modules yarn build. Puck is never part of it.
 // Checked only when the print page is built, so the other builds (e.g. yarn test:server) need no React.
 class CheckBundledReact {
   constructor(dir) {

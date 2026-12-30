@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CmsTemplateBuilder, type CmsDesign, type CmsVariableGroup } from "../src/template-builder";
+import { PUCK_VERSION } from "../src/template-builder/version";
 import "../src/template-builder/style.css";
 
 const variables: CmsVariableGroup[] = [
@@ -33,7 +34,7 @@ const variables: CmsVariableGroup[] = [
 ] as CmsVariableGroup[];
 
 const KEY = "editor-hub-playground";
-const blank: CmsDesign = { engine: "puck", engine_version: "0.23.0", content: { root: { props: {} }, content: [] } } as unknown as CmsDesign;
+const blank: CmsDesign = { engine: "puck", engine_version: PUCK_VERSION, content: { root: { props: {} }, content: [] } } as unknown as CmsDesign;
 const load = (): CmsDesign => {
   try {
     return JSON.parse(localStorage.getItem(KEY) || "") as CmsDesign;

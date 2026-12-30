@@ -1,4 +1,5 @@
-// Server entry (Node, no DOM): renders a design with a record's values to printable HTML with the builder's own blocks.
+// Renders a design with a record's values to printable HTML with the builder's own blocks, without a DOM. The print page
+// (printPage.tsx) uses it in Chrome; the tests use its Node build, which is not part of the package's exports.
 // Node has no layout, so the pages flow (Chrome breaks them) unless `plan`, the pages a browser measured, is passed.
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -108,18 +109,11 @@ export function renderHtml(design: CmsDesign, values: CmsValues, options: Render
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(options.title ?? "Document")}</title><style>${css}\n${pageCss}</style></head><body>${markup}</body></html>`;
 }
 
-export { PUCK_VERSION, SCHEMA_VERSION } from "./version";
-export { variablesUsed } from "./values";
-// The rule evaluator and value formatting the builder uses, for a service that decides visibility before rendering.
-export { evaluateCondition, evaluateGroup, formatValue, applyPrintOptions } from "./values";
-export { planPages } from "./pager";
-
-// The component types and the props a new block of each type starts with (for tests and for building designs).
+// The rest is for the tests, which run against the built file (server.cjs).
+export { SCHEMA_VERSION } from "./version";
+export { applyPrintOptions, evaluateCondition, evaluateGroup, formatValue, variablesUsed } from "./values";
 export const COMPONENT_TYPES = Object.keys(builderConfig.components);
 export function componentDefaults(type: string): Record<string, unknown> {
   const c = (builderConfig.components as Record<string, { defaultProps?: Record<string, unknown> }>)[type];
   return JSON.parse(JSON.stringify(c?.defaultProps ?? {}));
 }
-export { evaluateFormula, amountInWords } from "./formula";
-export { assetsUsed } from "./assets";
-export type { CmsPagePlan } from "./paginate";

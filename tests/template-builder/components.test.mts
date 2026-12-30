@@ -43,7 +43,7 @@ test("tests, snapshots and source use neutral names only", () => {
       .split("\n")
       .forEach((line, i) => banned.test(line) && hits.push(`${path.slice(root.length)}:${i + 1}: ${line.trim().slice(0, 80)}`));
   };
-  for (const dir of dirs) if (existsSync(dir)) readdirSync(dir).filter((f) => /\.(mts|ts|tsx|json|css|js|cjs|mjs|mts|yml|map)$/.test(f)).forEach((f) => scan(dir + f));
+  for (const dir of dirs) if (existsSync(dir)) readdirSync(dir).filter((f) => /\.(mts|ts|tsx|json|css|js|cjs|mjs|yml|map)$/.test(f)).forEach((f) => scan(dir + f));
   files.filter(existsSync).forEach(scan);
   assert.deepEqual(hits, []);
 });
