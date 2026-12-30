@@ -359,6 +359,9 @@ function keysIn(value: unknown, into: Set<string>) {
   } else if (Array.isArray(value)) {
     value.forEach((v) => keysIn(v, into));
   } else if (value && typeof value === "object") {
+    // {today} in a page number block, also one inside a header, footer or column, prints the host's print date.
+    const block = value as { type?: unknown; props?: { text?: unknown } };
+    if (block.type === "PageNo" && String(block.props?.text ?? "").includes("{today}")) into.add(PRINTED_ON_KEY);
     Object.entries(value).forEach(([k, v]) => {
       // A merge's covered cells are not printed, so their text uses no variables.
       if (k === "covered_text") return;
@@ -372,8 +375,7 @@ function keysIn(value: unknown, into: Set<string>) {
 
 export function componentVariables(component: CmsComponentData): string[] {
   const keys = new Set<string>();
-  keysIn(component.props, keys);
-  if (component.type === "PageNo" && String(component.props.text ?? "").includes("{today}")) keys.add(PRINTED_ON_KEY);
+  keysIn(component, keys);
   return [...keys];
 }
 

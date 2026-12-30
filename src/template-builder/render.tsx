@@ -242,7 +242,7 @@ export function TokenText({
             return <span key={i}>{formatVisible(state, value, refs[0], format, values, item, options)}</span>;
           // A number with its own format or options (decimals, how zero prints) uses them; otherwise the plain default.
           if (typeof value === "number" && ((format && format !== "auto") || (options && Object.keys(options).length)))
-            return <span key={i}>{formatValue(value, undefined, format && format !== "auto" ? format : state.grouping === "international" ? "number_intl" : "number", values, item, options)}</span>;
+            return <span key={i}>{formatVisible(state, value, undefined, format && format !== "auto" ? format : state.grouping === "international" ? "number_intl" : "number", values, item, options)}</span>;
           return <span key={i}>{formatFormulaResult(value, state.grouping)}</span>;
         }
         if (mode === "names") return <Chip key={i} k={part.key} />;

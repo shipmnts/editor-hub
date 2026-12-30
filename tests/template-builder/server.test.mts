@@ -668,6 +668,8 @@ test("a page number block that prints {today} asks for the host's print date", (
   const used = (text: string) => server.variablesUsed(designOf([{ type: "PageNo", props: { id: "p", text } }]));
   assert.ok(used("{today}").includes("document.printed_on"));
   assert.ok(!used("{page} / {pages}").includes("document.printed_on"));
+  const footer = { type: "Footer", props: { id: "f", items: [{ type: "PageNo", props: { id: "p", text: "{today}" } }] } };
+  assert.ok(server.variablesUsed(designOf([footer])).includes("document.printed_on"));
 });
 
 test("a restricted list hides its count and the lists inside it; a restricted unit or currency is left out", () => {
@@ -695,4 +697,15 @@ test("a restricted list hides its count and the lists inside it; a restricted un
   assert.equal(text("{order.weight}", []), "5");
   assert.equal(text("{order.total}", [permission]), "EUR 1,200.00");
   assert.equal(text("{order.total}", []), "1,200.00");
+});
+
+test("a formula converted to a currency the user cannot see prints unconverted", () => {
+  const vars = [{ label: "Order", variables: [{ key: "order.currency", label: "Currency", type: "text", permission: "rates.view" }] }];
+  const vals = { "order.currency": "USD", "company.default_currency": "INR", "company.exchange_rates": [{ "rate.currency": "USD", "rate.to_base": 80 }] };
+  const styles = [{ format: "amount", format_options: { convert: { to_key: "order.currency" } } }];
+  const table = { type: "Table", props: { ...server.componentDefaults("Table"), id: "t", header_rows: 0, repeat_list: "", grid: { columns: 1, rows: [{ cells: ["{=800}"], styles }] } } };
+  const cell = (permissions: string[]) =>
+    (server.renderHtml({ content: designOf([table]) }, vals, { fragment: true, variables: vars, user: { id: "u", name: "U", permissions } }) as string).match(/<td[^>]*>(.*?)<\/td>/)?.[1].replace(/<[^>]+>/g, "");
+  assert.equal(cell(["rates.view"]), "USD 10.00");
+  assert.equal(cell([]), "800.00");
 });
