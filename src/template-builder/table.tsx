@@ -8,7 +8,7 @@ import type { FormatOptions } from "./formats";
 import { applyMinWidths, expandColumns, spanCells, toPercents, wideChunks, type ColumnExpansion } from "./grid";
 import { CellMenu, ColumnResizer, edgesOf, GridLabels, type MenuState } from "./canvasTools";
 import { FieldPopover, useFields } from "./fields";
-import { typedBrace, type FieldSearchExit } from "./fieldSearch";
+import { insertField, insertKey, leaveSearch, typedBrace, type FieldSearchExit } from "./fieldSearch";
 import { sliceRows } from "./tableSlice";
 
 export type BorderSide = "none" | "thin" | "thick";
@@ -278,13 +278,13 @@ function joinGroupedHeaders(p: TableProps, header: Row[]): Row[] {
 
 function sortItems(items: CmsValues[], key: string, dir: "asc" | "desc") {
   if (!key) return items;
-  const sorted = [...items].sort((a, b) => {
+  const sign = dir === "desc" ? -1 : 1;
+  return [...items].sort((a, b) => {
     const x = a[key];
     const y = b[key];
-    if (typeof x === "number" && typeof y === "number") return x - y;
-    return String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true });
+    if (typeof x === "number" && typeof y === "number") return sign * (x - y);
+    return sign * String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true });
   });
-  return dir === "desc" ? sorted.reverse() : sorted;
 }
 
 // The row printed after each group, if it is a real row outside the header and the repeating rows.
@@ -560,23 +560,13 @@ export function CellTyping({ text, initial, multiline, listKey, onDone }: { text
       el.focus();
       el.setSelectionRange(caret, caret);
     });
-  const pick = (key: string) => {
-    if (!pop) return;
-    const insert = index[key]?.type === "list" && !key.startsWith("=") ? `=count(${key})` : key;
-    const end = pop.brace ? pop.at + 1 : pop.end;
-    setDraft(`${draft.slice(0, pop.at)}{${insert}}${draft.slice(end)}`);
+  const finishSearch = (next: { text: string; caret: number }) => {
+    setDraft(next.text);
     setPop(null);
-    focusAt(pop.at + insert.length + 2);
+    focusAt(next.caret);
   };
-  const leave = (how: FieldSearchExit) => {
-    if (!pop) return;
-    setPop(null);
-    if (!pop.brace) focusAt(pop.at);
-    else if (how === "remove_brace" && draft[pop.at] === "{") {
-      setDraft(draft.slice(0, pop.at) + draft.slice(pop.at + 1));
-      focusAt(pop.at);
-    } else focusAt(pop.at + 1);
-  };
+  const pick = (key: string) => pop && finishSearch(insertField(draft, pop, insertKey(key, index)));
+  const leave = (how: FieldSearchExit) => pop && finishSearch(leaveSearch(draft, pop, how));
   const wrap = useRef<HTMLSpanElement>(null);
   const finishRef = useRef(finish);
   finishRef.current = finish;

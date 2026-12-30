@@ -45,7 +45,8 @@ export type PagerPlan = { pages: { items: PagerItem[]; designPage: number }[]; b
 
 const WHOLE: TableSlice = { from: 0, to: Number.MAX_SAFE_INTEGER, continued: false, continues: false };
 
-export const annexLetter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
+// A … Z, AA, AB …: annexures and table columns.
+export const letterAt = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
 
 const bandCase = (index: number, total: number) => (total === 1 ? "single" : index === 0 ? "first" : index === total - 1 ? "last" : "middle");
 
@@ -102,7 +103,7 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
     }
     const overflows = !!t && t.annexWhenOverflowing && h(b.id) > left;
     if (t && (t.annexed || overflows)) {
-      const letter = annexLetter(annexes.length);
+      const letter = letterAt(annexes.length);
       const measured = m.table(b.id);
       const rows = measured?.rows ?? [];
       const head = measured?.head ?? 0;
@@ -154,22 +155,22 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
   if (annexes.length && annexBands > 0 && annexBands > left + 0.5) newPage();
   return { pages, bodyEnd };
 
-  // Places a table, split between rows across pages. annexLetterOf: as an annexure (its own measured box);
+  // Places a table, split between rows across pages. letterAtOf: as an annexure (its own measured box);
   // chunk: one column part of a too-wide table.
-  function placeTable(b: PagerBlock & { index: number }, annexLetterOf?: string, startRow = 0, chunk?: number) {
-    const key = chunk !== undefined ? `${b.id}#${chunk}` : annexLetterOf ? `${b.id}:annex` : b.id;
+  function placeTable(b: PagerBlock & { index: number }, letterAtOf?: string, startRow = 0, chunk?: number) {
+    const key = chunk !== undefined ? `${b.id}#${chunk}` : letterAtOf ? `${b.id}:annex` : b.id;
     const full = h(key);
     const t = b.table!;
     const measured = m.table(key);
     const rows = measured?.rows ?? [];
-    const maxFirst = !annexLetterOf && t.maxFirstPage && t.maxFirstPage > 0 && rows.length > t.maxFirstPage ? t.maxFirstPage : 0;
+    const maxFirst = !letterAtOf && t.maxFirstPage && t.maxFirstPage > 0 && rows.length > t.maxFirstPage ? t.maxFirstPage : 0;
     const annex = (first: boolean) => ({
-      ...(annexLetterOf ? { annex: { letter: annexLetterOf, role: "annex" as const, first } } : {}),
+      ...(letterAtOf ? { annex: { letter: letterAtOf, role: "annex" as const, first } } : {}),
       ...(chunk !== undefined ? { chunk } : {}),
     });
     // From startRow: an annexure whose first items print in place starts after them.
     const whole = (): PagerItem =>
-      annexLetterOf || chunk !== undefined || startRow ? { index: b.index, slice: { ...WHOLE, from: startRow, ...annex(true) } } : { index: b.index };
+      letterAtOf || chunk !== undefined || startRow ? { index: b.index, slice: { ...WHOLE, from: startRow, ...annex(true) } } : { index: b.index };
     const wholeHeight = full - rows.slice(0, startRow).reduce((s, r) => s + r.h, 0);
     if (!startRow && !maxFirst && (full <= left || (!current().items.length && full <= capacity(pages.length - 1, designPage)))) {
       current().items.push(whole());

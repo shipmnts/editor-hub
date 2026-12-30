@@ -16,7 +16,7 @@ import { UiContext, uiState, useUi } from "./ui";
 import { PUCK_VERSION, schemaToSave } from "./version";
 import { COLUMN_SLOTS, COLUMN_TYPES, columnPercents, equalWidths, insertColumn, isColumns, removeColumn, rowLike, type ColumnsProps } from "./columns";
 import { assetsUsed, type CmsAsset } from "./assets";
-import { applyTableEdit, normalizeDesign, spanCells, type TableEdit } from "./grid";
+import { applyTableEdit, normalizeDesign, parseClipboardTable, spanCells, type TableEdit } from "./grid";
 import { applyPrintOptions, buildIndex, exampleValues, formatValue, isEmpty, optionDefaults, optionUsage, optionVariables, OPTION_PREFIX, TYPE_QUANTITY, splitApplicable, variablesUsed, withDependencies, type RenderMode } from "./values";
 import type {
   CmsComponentData,
@@ -400,14 +400,6 @@ function CanvasOverlay({ children, isSelected }: { children: ReactNode; isSelect
 }
 
 const OVERRIDES = { actionBar: CanvasActionBar, componentOverlay: CanvasOverlay };
-
-function parseClipboardTable(text: string): string[][] {
-  return text
-    .replace(/\r/g, "")
-    .replace(/\n$/, "")
-    .split("\n")
-    .map((line) => line.split("\t").map((c) => c.trim()));
-}
 
 function TableSizePicker({ onPick, onClose }: { onPick: (rows: string[][]) => void; onClose: () => void }) {
   const { Button } = useUi();
@@ -1084,6 +1076,7 @@ export function CmsTemplateBuilder({
   readOnly = false,
   invalidVariables = NONE,
   filterFacts,
+  currencies,
   height = "100%",
   ui,
 }: CmsTemplateBuilderProps): ReactElement {
@@ -1204,8 +1197,8 @@ export function CmsTemplateBuilder({
   const previewState = useMemo<RenderState>(() => ({ ...renderState, mode: "values", values, guides: false, letterHead }), [renderState, values, letterHead]);
   const basePt = Number(data.root?.props?.base_pt) || 9;
   const fieldsState = useMemo<FieldsState>(
-    () => ({ groups, system: systemVariables, index, readOnly, users: previewUsers, parts: pageParts, letterheads, hidden: applicable.hidden, naUsed: notApplicableUsed, assets: assetList, upload, basePt }),
-    [groups, systemVariables, index, readOnly, previewUsers, pageParts, letterheads, applicable, notApplicableUsed, assetList, upload, basePt]
+    () => ({ groups, system: systemVariables, index, readOnly, users: previewUsers, parts: pageParts, letterheads, hidden: applicable.hidden, naUsed: notApplicableUsed, assets: assetList, upload, basePt, currencies }),
+    [groups, systemVariables, index, readOnly, previewUsers, pageParts, letterheads, applicable, notApplicableUsed, assetList, upload, basePt, currencies]
   );
 
   const [schema] = useState(() => schemaToSave(value));

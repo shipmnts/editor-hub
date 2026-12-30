@@ -3,6 +3,7 @@
 import { useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { BORDER_PRESETS, FieldPopover, useFields } from "./fields";
 import type { TableEdit } from "./grid";
+import { insertKey } from "./fieldSearch";
 import { CanvasContext, type Size } from "./render";
 import type { CellStyle, TableProps } from "./table";
 
@@ -65,8 +66,7 @@ export function TableBarExtras({ table, cell, run }: Props): ReactElement {
     setPicking(false);
     if (!cell) return;
     const text = table.grid.rows[cell.r]?.cells[cell.c] ?? "";
-    const insert = index[key]?.type === "list" && !key.startsWith("=") ? `=count(${key})` : key;
-    run({ kind: "text", r: cell.r, c: cell.c, text: `${text}${text && !/\s$/.test(text) ? " " : ""}{${insert}}` });
+    run({ kind: "text", r: cell.r, c: cell.c, text: `${text}${text && !/\s$/.test(text) ? " " : ""}{${insertKey(key, index)}}` });
   };
   // The cell's list for the field search: a repeating row also offers the item's fields.
   const listKey = repeating || undefined;

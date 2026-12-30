@@ -2,11 +2,12 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { cellFocus } from "./cellFocus";
 import { createPortal } from "react-dom";
 import type { CmsLetterheadPreset, CmsPagePart, CmsPreviewUser, CmsPrintOption, CmsPrintOptionType, CmsVariable, CmsVariableGroup } from "./types";
-import { exitOnKey, exitOnQueryChange, typedBrace, type FieldSearchExit } from "./fieldSearch";
-import { cellPreview, deleteColumn, deleteRow, insertColumn, insertRow, setSpan, shiftColumns, shiftRowIndexes, spanCells, styleRange, type GridRowIndexes } from "./grid";
+import { letterAt } from "./pager";
+import { exitOnKey, exitOnQueryChange, insertField, insertKey, leaveSearch, typedBrace, type FieldSearchExit } from "./fieldSearch";
+import { cellPreview, deleteColumn, deleteRow, insertColumn, insertRow, parseClipboardTable, setSpan, shiftColumns, shiftRowIndexes, spanCells, styleRange, type GridRowIndexes } from "./grid";
 import type { CellStyle, GridColumn, TableGrid } from "./table";
 import { useUi } from "./ui";
-import { CONDITION_OPS, PRINT_ON, TYPE_QUANTITY, VALUE_FORMATS, type Condition, type RuleGroup, type Rules, type ValueFormat, type VariableIndex } from "./values";
+import { CONDITION_OPS, OPTION_PREFIX, PRINT_ON, TYPE_QUANTITY, VALUE_FORMATS, type Condition, type RuleGroup, type Rules, type ValueFormat, type VariableIndex } from "./values";
 import { DEFAULT_LIST_MORE, type FormatOptions, type ListJoin } from "./formats";
 import { checkImageFile, type CmsAsset } from "./assets";
 import { lineFormat, setAlign, setList, toggleMark, type Edit, type Mark, type RichAlign } from "./rich";
@@ -30,6 +31,7 @@ export type FieldsState = {
   upload?: (file: File) => Promise<CmsAsset>;
   // The template's base text size (pt), so a text size preset can be shown in px.
   basePt?: number;
+  currencies?: string[];
 };
 
 export const FieldsContext = createContext<FieldsState>({
@@ -140,7 +142,6 @@ export function ListInput({ value, onChange }: { value: string[]; onChange: (v: 
     />
   );
 }
-
 
 // Measures are stored in mm / pt and shown in px with a slider (see units.ts).
 export { toPx };
@@ -312,7 +313,7 @@ export function FieldPopover({
   anchor?: HTMLElement | null;
   attach?: (el: HTMLElement) => (() => void) | undefined;
 }) {
-  const { groups, system } = useFields();
+  const { groups, system, index } = useFields();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [up, setUp] = useState(false);
@@ -356,7 +357,7 @@ export function FieldPopover({
     [groups, system, listKey]
   );
   const shown = flat.filter((o) => matches(o, query)).slice(0, 40);
-  const pick = (o?: { key: string; type: string }) => o && onPick(o.type === "list" ? `=count(${o.key})` : o.key);
+  const pick = (o?: { key: string; type: string }) => o && onPick(insertKey(o.key, index));
   const layer = (
     <div
       ref={box}
@@ -427,7 +428,6 @@ export function TextWithVariables({
   const ref = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   // Where the field search was opened: at a typed "{" (brace) or from the { } button over the selection (start..end).
   const [pop, setPop] = useState<{ at: number; end: number; brace: boolean } | null>(null);
-  const setPopAt = (at: number | null) => setPop(at === null ? null : { at, end: at + 1, brace: true });
   const text = value || "";
   const focusAt = (caret: number) =>
     setTimeout(() => {
@@ -437,30 +437,18 @@ export function TextWithVariables({
         el.setSelectionRange(caret, caret);
       }
     });
-  const insertAt = (at: number, end: number, key: string) => {
-    onChange(`${text.slice(0, at)}{${key}}${text.slice(end)}`);
-    setPopAt(null);
-    focusAt(at + key.length + 2);
-  };
-  const leaveSearch = (how: FieldSearchExit) => {
-    if (!pop) return;
+  const finishSearch = (next: { text: string; caret: number }) => {
+    if (next.text !== text) onChange(next.text);
     setPop(null);
-    if (!pop.brace) focusAt(pop.at);
-    else if (how === "remove_brace" && text[pop.at] === "{") {
-      onChange(text.slice(0, pop.at) + text.slice(pop.at + 1));
-      focusAt(pop.at);
-    } else focusAt(pop.at + 1);
+    focusAt(next.caret);
   };
+  const leave = (how: FieldSearchExit) => pop && finishSearch(leaveSearch(text, pop, how));
   const openFromButton = () => {
     const el = ref.current;
     const at = el?.selectionStart ?? text.length;
     setPop({ at, end: el?.selectionEnd ?? at, brace: false });
   };
-  const pick = (key: string) => {
-    if (!pop) return;
-    const insert = index[key]?.type === "list" && !key.startsWith("=") ? `=count(${key})` : key;
-    insertAt(pop.at, pop.brace ? pop.at + 1 : pop.end, insert);
-  };
+  const pick = (key: string) => pop && finishSearch(insertField(text, pop, insertKey(key, index)));
   const common = {
     ref,
     className: "cms-input",
@@ -470,7 +458,7 @@ export function TextWithVariables({
       const next = e.target.value;
       const caret = e.target.selectionStart ?? next.length;
       const brace = typedBrace(text, next, caret, (e.nativeEvent as InputEvent | undefined)?.inputType);
-      if (brace !== null) setPopAt(brace);
+      if (brace !== null) setPop({ at: brace, end: brace + 1, brace: true });
       onChange(next);
     },
   };
@@ -539,7 +527,7 @@ export function TextWithVariables({
           {"{ }"}
         </button>
       )}
-      {pop && !readOnly && <FieldPopover listKey={listKey} onPick={pick} onExit={leaveSearch} onDismiss={() => setPop(null)} />}
+      {pop && !readOnly && <FieldPopover listKey={listKey} onPick={pick} onExit={leave} onDismiss={() => setPop(null)} />}
     </div>
   );
 }
@@ -709,7 +697,7 @@ export function TableGridEditor({
   const removeCol = (at: number) =>
     columns > 1 && commit({ columns: columns - 1, rows: deleteColumn(rows, at), cols: shiftColumns(cols, at, -1) }, undefined, { at, delta: -1 });
   const paste = (r0: number, c0: number, text: string) => {
-    const lines = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+    const lines = parseClipboardTable(text);
     if (lines.length < 2 && lines[0].length < 2) return false;
     const needRows = Math.max(rows.length, r0 + lines.length);
     const needCols = Math.max(columns, c0 + Math.max(...lines.map((l) => l.length)));
@@ -717,7 +705,7 @@ export function TableGridEditor({
       ...(rows[r] || {}),
       cells: Array.from({ length: needCols }, (_, c) => {
         const pasted = lines[r - r0]?.[c - c0];
-        return pasted !== undefined && r >= r0 && c >= c0 ? pasted.trim() : rows[r]?.cells[c] ?? "";
+        return pasted !== undefined && r >= r0 && c >= c0 ? pasted : rows[r]?.cells[c] ?? "";
       }),
     }));
     commit({ columns: needCols, rows: next });
@@ -743,7 +731,7 @@ export function TableGridEditor({
           <span className="cms-grid__corner" />
           {Array.from({ length: columns }, (_, c) => (
             <span key={c} className="cms-grid__head">
-              {String.fromCharCode(65 + c)}
+              {letterAt(c)}
             </span>
           ))}
           {rows.map((row, r) => (
@@ -790,7 +778,7 @@ export function TableGridEditor({
       {editing && (
         <div className="cms-grid__cell">
           <div className="cms-row__label">
-            Cell {String.fromCharCode(65 + editing.c)}
+            Cell {letterAt(editing.c)}
             {editing.r + 1}
             {rowList(editing.r) && ` · repeats for each ${index[repeatList]?.label ?? repeatList}`}
           </div>
@@ -902,6 +890,7 @@ export function AssetPicker({ value, onChange }: { value?: string; onChange: (id
   );
 }
 
+// The currencies offered to convert to when the host gives none (props.currencies).
 const CURRENCIES = ["USD", "EUR", "INR", "AED", "GBP", "SGD", "CNY", "JPY", "SAR"];
 
 // Format, decimals, how zero prints, case and (for amounts) converting the currency. Used by Field and table cells.
@@ -917,6 +906,7 @@ export function FormatEditor({
   // Whether the value can be an amount, so converting the currency is offered.
   amounts: boolean;
 }) {
+  const { currencies = CURRENCIES } = useFields();
   const o = options ?? {};
   const set = (patch: Partial<FormatOptions>) => {
     const next = { ...o, ...patch } as FormatOptions;
@@ -1021,7 +1011,7 @@ export function FormatEditor({
               value={convMode}
               options={[
                 { value: "", label: "Don't convert" },
-                ...CURRENCIES.map((c) => ({ value: c, label: `To ${c}` })),
+                ...currencies.map((c) => ({ value: c, label: `To ${c}` })),
                 { value: "field", label: "To the currency in a field…" },
               ]}
               onChange={(v) => set({ convert: !v ? undefined : v === "field" ? { to_key: conv?.to_key ?? "", show_original: conv?.show_original } : { to: v, show_original: conv?.show_original } })}
@@ -1029,7 +1019,7 @@ export function FormatEditor({
           </Row>
           {convMode === "field" && (
             <Row label="Currency from" hint="A currency field, or a print option such as Print in currency.">
-              <VariableSelect value={conv?.to_key ?? ""} onChange={(to_key) => set({ convert: { ...conv, to_key } })} filter={(v) => v.type === "currency" || v.key.startsWith("option.")} />
+              <VariableSelect value={conv?.to_key ?? ""} onChange={(to_key) => set({ convert: { ...conv, to_key } })} filter={(v) => v.type === "currency" || v.key.startsWith(OPTION_PREFIX)} />
             </Row>
           )}
           {conv && <Toggle checked={!!conv.show_original} onChange={(show_original) => set({ convert: { ...conv, show_original } })} label="Also print the original amount" />}
@@ -1038,8 +1028,6 @@ export function FormatEditor({
     </>
   );
 }
-
-const letter = (c: number) => String.fromCharCode(65 + c);
 
 export const BORDER_PRESETS: { value: string; label: string; border?: CellStyle["border"] }[] = [
   { value: "", label: "Table default" },
@@ -1074,7 +1062,7 @@ function CellSettings({
 }) {
   const style: CellStyle = rows[at.r]?.styles?.[at.c] ?? {};
   const multi = range.r1 !== range.r2 || range.c1 !== range.c2;
-  const where = multi ? `Cells ${letter(range.c1)}${range.r1 + 1}–${letter(range.c2)}${range.r2 + 1}` : `Cell ${letter(at.c)}${at.r + 1}`;
+  const where = multi ? `Cells ${letterAt(range.c1)}${range.r1 + 1}–${letterAt(range.c2)}${range.r2 + 1}` : `Cell ${letterAt(at.c)}${at.r + 1}`;
   const span = spanCells(rows[at.r] ?? { cells: [] }, columns).find((s) => s.c === at.c)?.span ?? 1;
   const up = (patch: Partial<CellStyle>) =>
     onRows(
@@ -1160,7 +1148,7 @@ function CellSettings({
       <Row label="Minimum height (px)" hint="0 = as tall as the text.">
         <PxRange value={height} unit="mm" min={0} max={200} label="Minimum height" onChange={setHeight} />
       </Row>
-      <div className="cms-panel-sub">Column {letter(at.c)}</div>
+      <div className="cms-panel-sub">Column {letterAt(at.c)}</div>
       <Row label="This cell spans" hint="How many columns, starting here. Use it for titles over a group of columns or a long label row.">
         <NumberInput value={span} min={1} max={columns - at.c} step={1} onChange={(n) => onRows(rows.map((row, r) => (r === at.r ? setSpan(row, columns, at.c, n) : row)))} />
       </Row>
@@ -1244,7 +1232,6 @@ function GridLine({
     </>
   );
 }
-
 
 const OPTION_TYPES: { value: CmsPrintOptionType; label: string }[] = [
   { value: "yes_no", label: "On / off" },
@@ -1369,7 +1356,7 @@ export function PrintOptionsEditor({
                 <TextInput value={o.help ?? ""} onChange={(help) => set(o.id, { help: help || undefined })} />
               </Row>
               <Row label="Field name">
-                <code className="cms-code">{`{option.${o.id}}`}</code>
+                <code className="cms-code">{`{${OPTION_PREFIX}${o.id}}`}</code>
               </Row>
               {!readOnly && (
                 <Button kind="link" size="small" danger onClick={() => onChange(options.filter((x) => x.id !== o.id))}>

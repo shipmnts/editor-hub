@@ -853,6 +853,8 @@ export function PageFrame({ root, children, sheets: asSheets = false }: { root: 
     canvasSheets.set(next.sheets);
   };
   useLayoutEffect(layout);
+  const latestLayout = useRef(layout);
+  latestLayout.current = layout;
   useEffect(() => {
     if (!live || !bodyRef.current) return;
     // Re-lay out when blocks change size after rendering (images loading, typing, Puck's own updates).
@@ -860,26 +862,26 @@ export function PageFrame({ root, children, sheets: asSheets = false }: { root: 
     // Next frame, not inside the callback: resizing there makes the browser report a "ResizeObserver loop" error.
     const schedule = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(layout);
+      frame = requestAnimationFrame(() => latestLayout.current());
     };
     const observer = new ResizeObserver(schedule);
     const body = bodyRef.current;
     // The blocks themselves, not only the drop zone: the layout stretches the zone to the last sheet, so a block added,
     // removed or grown on an earlier sheet does not change the zone's size.
-    const watch = () => {
-      observer.disconnect();
-      observer.observe(body);
-      Array.from(body.children).forEach((zone) => {
-        observer.observe(zone);
-        Array.from(zone.children).forEach((block) => observer.observe(block));
-      });
-    };
-    watch();
     const added = new MutationObserver(() => {
       watch();
       schedule();
     });
-    Array.from(body.children).forEach((zone) => added.observe(zone, { childList: true }));
+    const watch = () => {
+      observer.disconnect();
+      added.disconnect();
+      [body, ...Array.from(body.children)].forEach((zone) => {
+        observer.observe(zone);
+        added.observe(zone, { childList: true });
+      });
+      Array.from(body.children).forEach((zone) => Array.from(zone.children).forEach((block) => observer.observe(block)));
+    };
+    watch();
     // A drag starting or ending (dropped or cancelled): lay out again once it is over.
     const dragging = new MutationObserver(schedule);
     dragging.observe(body.ownerDocument.documentElement, { attributes: true, subtree: true, attributeFilter: ["data-puck-dragging"] });
@@ -889,7 +891,7 @@ export function PageFrame({ root, children, sheets: asSheets = false }: { root: 
       added.disconnect();
       dragging.disconnect();
     };
-  });
+  }, [live]);
   const sheetBg = live
     ? {
         background: `repeating-linear-gradient(to bottom, #fff 0, #fff ${height}mm, var(--cms-sheet-gap, #dfe2e8) ${height}mm, var(--cms-sheet-gap, #dfe2e8) ${height + SHEET_GAP_MM}mm)`,

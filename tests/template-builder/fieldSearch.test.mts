@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exitOnKey, exitOnQueryChange, typedBrace } from "../../src/template-builder/fieldSearch.ts";
+import { exitOnKey, exitOnQueryChange, insertField, insertKey, leaveSearch, typedBrace } from "../../src/template-builder/fieldSearch.ts";
+
+test("a picked field replaces the typed brace or the selection; a list goes in as its count", () => {
+  const index = { "order.items": { key: "order.items", label: "Items", type: "list", groupLabel: "" } } as never;
+  assert.equal(insertKey("order.items", index), "=count(order.items)");
+  assert.equal(insertKey("order.number", index), "order.number");
+  assert.deepEqual(insertField("No { of", { at: 3, end: 4, brace: true }, "a.b"), { text: "No {a.b} of", caret: 8 });
+  assert.deepEqual(insertField("No XX of", { at: 3, end: 5, brace: false }, "a.b"), { text: "No {a.b} of", caret: 8 });
+});
+
+test("leaving the search keeps or removes the brace that opened it", () => {
+  assert.deepEqual(leaveSearch("a{b", { at: 1, end: 2, brace: true }, "remove_brace"), { text: "ab", caret: 1 });
+  assert.deepEqual(leaveSearch("a{b", { at: 1, end: 2, brace: true }, "keep_brace"), { text: "a{b", caret: 2 });
+  assert.deepEqual(leaveSearch("abc", { at: 1, end: 2, brace: false }, "remove_brace"), { text: "abc", caret: 1 });
+});
 
 test("emptying the search returns to the text and keeps the brace", () => {
   assert.equal(exitOnQueryChange("ab", ""), "keep_brace");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planPages, type PagerBlock, type PagerMeasures, type PagerRow } from "../../src/template-builder/pager.ts";
+import { letterAt, planPages, type PagerBlock, type PagerMeasures, type PagerRow } from "../../src/template-builder/pager.ts";
 
 // Recorded measurements: block heights, table rows and column parts, as the browser would report them (px).
 function measures(heights: Record<string, number>, tables: Record<string, { head: number; rows: PagerRow[] }> = {}, parts: Record<string, number> = {}): PagerMeasures {

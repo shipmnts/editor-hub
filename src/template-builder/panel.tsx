@@ -4,6 +4,7 @@ import { columnFocus } from "./cellFocus";
 import { letterheadDefaults, PINNED_TYPES, type LetterheadLine, type RootProps } from "./config";
 import { plainToRich, richToPlain } from "./rich";
 import { shiftWidths } from "./grid";
+import { letterAt } from "./pager";
 import { AssetPicker, FormatEditor, NumberInput, PxRange, Row, RuleGroupEditor, RulesEditor, Seg, Select, TableGridEditor, TextInput, TextSizeRange, TextWithVariables, toPx, Toggle, useFields, VariableSelect } from "./fields";
 import type { BlockStyle } from "./render";
 import { annexureDefaults, CARRY_LABELS, TABLE_FORMATS, type TableProps } from "./table";
@@ -26,7 +27,7 @@ import { VALUE_FORMATS, type Rules } from "./values";
 import type { FieldProps, FieldValue } from "./blocks";
 
 type Props = Record<string, any>;
-type Set = (patch: Props) => void;
+type SetProps = (patch: Props) => void;
 
 const ALIGN = [
   { value: "left", label: "Left" },
@@ -34,7 +35,7 @@ const ALIGN = [
   { value: "right", label: "Right" },
 ] as const;
 
-function FieldValues({ p, set }: { p: FieldProps; set: Set }) {
+function FieldValues({ p, set }: { p: FieldProps; set: SetProps }) {
   const { readOnly } = useFields();
   const { Button } = useUi();
   const values: FieldValue[] = p.values?.length ? p.values : [{ key: "" }];
@@ -65,7 +66,7 @@ function FieldValues({ p, set }: { p: FieldProps; set: Set }) {
   );
 }
 
-function LabelRules({ p, set }: { p: FieldProps; set: Set }) {
+function LabelRules({ p, set }: { p: FieldProps; set: SetProps }) {
   const { readOnly } = useFields();
   const { Button } = useUi();
   const rules = p.label_rules || [];
@@ -97,7 +98,7 @@ function LabelRules({ p, set }: { p: FieldProps; set: Set }) {
   );
 }
 
-function TableContent({ p, set }: { p: TableProps; set: Set }) {
+function TableContent({ p, set }: { p: TableProps; set: SetProps }) {
   const { index } = useFields();
   const rows = p.grid?.rows?.length ?? 1;
   const rowOptions = Array.from({ length: rows }, (_, i) => ({ value: i, label: `Row ${i + 1}` }));
@@ -231,7 +232,7 @@ const LETTERHEAD_LINES: [LetterheadLine, string][] = [
   ["phone", "Phone / email"],
 ];
 
-function LetterheadContent({ p, set }: { p: Props; set: Set }) {
+function LetterheadContent({ p, set }: { p: Props; set: SetProps }) {
   const { parts, letterheads } = useFields();
   const show = { ...letterheadDefaults().show, ...p.show };
   const sources = [
@@ -337,7 +338,7 @@ const DIVIDERS = [
   { value: "thick", label: "Thick line" },
 ];
 
-function BandContent({ p, set, kind }: { p: Props; set: Set; kind: "header" | "footer" }) {
+function BandContent({ p, set, kind }: { p: Props; set: SetProps; kind: "header" | "footer" }) {
   return (
     <>
       <p className="cms-tb-hint">
@@ -363,7 +364,7 @@ function BandContent({ p, set, kind }: { p: Props; set: Set; kind: "header" | "f
   );
 }
 
-function BadgesContent({ p, set }: { p: Props; set: Set }) {
+function BadgesContent({ p, set }: { p: Props; set: SetProps }) {
   const { readOnly } = useFields();
   const { Button } = useUi();
   const items: { label: string; when?: { key: string; op: string; value?: string } }[] = p.items || [];
@@ -412,7 +413,7 @@ function BadgesContent({ p, set }: { p: Props; set: Set }) {
 }
 
 // A row of columns: how many, how wide, the gap and the lines between them. Blocks are dropped into the columns.
-function ColumnsContent({ p, set }: { p: Props & { layout: ColumnsLayout; widths: string }; set: Set }) {
+function ColumnsContent({ p, set }: { p: Props & { layout: ColumnsLayout; widths: string }; set: SetProps }) {
   const [text, setText] = useState<string>(p.layout === "custom" ? p.widths : columnPercents(p).join(", "));
   // Widths changed somewhere else (dragged on the canvas, undo): show them, unless the text already means the same.
   useEffect(() => {
@@ -487,7 +488,7 @@ function ColumnsContent({ p, set }: { p: Props & { layout: ColumnsLayout; widths
 }
 
 // One column of the row: picked here or by clicking it on the page. Insert, delete and its own look.
-function OneColumn({ p, set, count }: { p: Props; set: Set; count: number }) {
+function OneColumn({ p, set, count }: { p: Props; set: SetProps; count: number }) {
   const focus = useSyncExternalStore(columnFocus.subscribe, columnFocus.get, columnFocus.get);
   const c = focus && focus.id === p.id && focus.c < count ? focus.c : 0;
   const pick = (next: number) => columnFocus.set({ id: p.id, c: next });
@@ -498,13 +499,12 @@ function OneColumn({ p, set, count }: { p: Props; set: Set; count: number }) {
     set(patch);
     pick(next);
   };
-  const letter = (i: number) => String.fromCharCode(65 + i);
   return (
     <>
-      <div className="cms-panel-sub">Column {letter(c)}</div>
+      <div className="cms-panel-sub">Column {letterAt(c)}</div>
       {count > 1 && (
         <Row label="Column" hint="Or click a column on the page.">
-          <Seg value={String(c)} onChange={(v) => pick(Number(v))} options={Array.from({ length: count }, (_, i) => ({ value: String(i), label: letter(i) }))} />
+          <Seg value={String(c)} onChange={(v) => pick(Number(v))} options={Array.from({ length: count }, (_, i) => ({ value: String(i), label: letterAt(i) }))} />
         </Row>
       )}
       <div className="cms-btnrow">
@@ -562,13 +562,13 @@ function OneColumn({ p, set, count }: { p: Props; set: Set; count: number }) {
 }
 
 // Converting the currency is offered when a value of the Field is an amount.
-function FieldFormat({ p, set }: { p: Props; set: Set }) {
+function FieldFormat({ p, set }: { p: Props; set: SetProps }) {
   const { index } = useFields();
   const amounts = (p.values || []).some((v: FieldValue) => index[v.key]?.type === "amount") || String(p.format ?? "").startsWith("amount");
   return <FormatEditor format={p.format} options={p.format_options} amounts={amounts} onChange={(format, format_options) => set({ format, format_options })} />;
 }
 
-export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
+export const CONTENT: Record<string, (p: Props, set: SetProps) => ReactNode> = {
   MarginText: (p, set) => (
     <>
       <Row label="Text" hint="Type { to add a field. {page} and {pages} also work.">
@@ -607,7 +607,7 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
       <div className="cms-row__hint">Prints on every page by default (Rules › Print on).</div>
     </>
   ),
-  ...Object.fromEntries(Object.keys(COLUMN_TYPES).map((type) => [type, (p: Props, set: Set) => <ColumnsContent p={p as Props & { layout: ColumnsLayout; widths: string }} set={set} />])),
+  ...Object.fromEntries(Object.keys(COLUMN_TYPES).map((type) => [type, (p: Props, set: SetProps) => <ColumnsContent p={p as Props & { layout: ColumnsLayout; widths: string }} set={set} />])),
   Header: (p, set) => <BandContent p={p} set={set} kind="header" />,
   Footer: (p, set) => <BandContent p={p} set={set} kind="footer" />,
   Letterhead: (p, set) => <LetterheadContent p={p} set={set} />,
@@ -973,7 +973,7 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
   PageBreak: () => <p className="cms-tb-hint">Everything after this block starts on a new page. Blocks set to print on every page still repeat at the top.</p>,
 };
 
-export function StyleTab({ style = {}, set, table }: { style?: BlockStyle; set: (s: BlockStyle) => void; table?: { p: TableProps; set: Set } }) {
+export function StyleTab({ style = {}, set, table }: { style?: BlockStyle; set: (s: BlockStyle) => void; table?: { p: TableProps; set: SetProps } }) {
   const up = (patch: Partial<BlockStyle>) => set({ ...style, ...patch });
   return (
     <>

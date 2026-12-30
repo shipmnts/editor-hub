@@ -33,7 +33,6 @@ export type CanvasPagesInput = {
 
 type Boundary = { page: number; selector: string; kind: "block" | "row" };
 
-
 function styleFor(doc: Document): HTMLStyleElement {
   let el = doc.getElementById(STYLE_ID) as HTMLStyleElement | null;
   if (!el) {

@@ -164,6 +164,9 @@ export type CmsTemplateBuilderProps = {
   // What the template's filters allow, e.g. { freight_type: ["ocean"], trade_type: ["import"] }; a fact that is
   // missing or empty allows everything.
   filterFacts?: Record<string, string[]>;
+  // Currency codes offered under Convert currency; a common set without it. Converting reads the rates from the record:
+  // company.exchange_rates, a list of { "rate.currency", "rate.to_base" }, and company.default_currency, their base.
+  currencies?: string[];
   height?: string;
   ui?: CmsUi;
 };

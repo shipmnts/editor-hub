@@ -3,6 +3,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { resizeWidths, type TableEdit } from "./grid";
+import { letterAt } from "./pager";
 import { CanvasContext } from "./render";
 
 // Handles on the borders between columns. edges: the column borders in px from the left of the box (first = 0,
@@ -218,7 +219,7 @@ export function GridLabels({ box, table, cells = "[data-cell]", rows = true }: {
       // A spanning cell would put its letter between two columns; only single cells name a column.
       if (!seenCols.has(c) && (cell as HTMLTableCellElement).colSpan === 1) {
         seenCols.add(c);
-        out.push({ text: String.fromCharCode(65 + c), x: rect.left - origin.left + rect.width / 2, y: top });
+        out.push({ text: letterAt(c), x: rect.left - origin.left + rect.width / 2, y: top });
       }
     });
     setLabels((old) => (JSON.stringify(old) === JSON.stringify(out) ? old : out));

@@ -1,3 +1,21 @@
+import type { VariableIndex } from "./values";
+
+// What a picked field adds to the text between { and }: a list prints as its number of items.
+export const insertKey = (key: string, index: VariableIndex) => (index[key]?.type === "list" && !key.startsWith("=") ? `=count(${key})` : key);
+
+// Where the search was opened: at a typed "{" (brace), or from a button over the selection at..end.
+export type SearchSpot = { at: number; end: number; brace: boolean };
+
+export function insertField(text: string, spot: SearchSpot, key: string): { text: string; caret: number } {
+  return { text: `${text.slice(0, spot.at)}{${key}}${text.slice(spot.brace ? spot.at + 1 : spot.end)}`, caret: spot.at + key.length + 2 };
+}
+
+export function leaveSearch(text: string, spot: SearchSpot, how: FieldSearchExit): { text: string; caret: number } {
+  if (!spot.brace) return { text, caret: spot.at };
+  if (how === "remove_brace" && text[spot.at] === "{") return { text: text.slice(0, spot.at) + text.slice(spot.at + 1), caret: spot.at };
+  return { text, caret: spot.at + 1 };
+}
+
 // How the "{" field search hands control back to the text it was opened from.
 export type FieldSearchExit = "keep_brace" | "remove_brace";
 
