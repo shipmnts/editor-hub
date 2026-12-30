@@ -10,7 +10,9 @@ import {
   formatFormulaResult,
   converterFor,
   formulaKeys,
+  BASE_CURRENCY_KEY,
   formatValue,
+  RATES_KEY,
   hasConditions,
   isEmpty,
   lookup,
@@ -142,10 +144,28 @@ export function styleCss(style: BlockStyle = {}): CSSProperties {
 export const holds = (state: RenderState, permission?: string): boolean =>
   !permission || state.mode === "names" || !!state.unrestricted || !!state.user?.permissions.includes(permission);
 
-// A list's permission covers the fields of its items too.
-export function canSee(state: RenderState, key: string): boolean {
-  const field = state.index[key];
-  return holds(state, field?.permission) && (!field?.listKey || holds(state, state.index[field.listKey]?.permission));
+// A list's permission covers its count, the fields of its items and the lists inside them.
+export function canSee(state: RenderState, key: string | undefined): boolean {
+  let at = key && !state.index[key] && key.endsWith(".count") ? key.slice(0, -".count".length) : key;
+  for (const seen = new Set<string>(); at && !seen.has(at); at = state.index[at]?.listKey) {
+    if (!holds(state, state.index[at]?.permission)) return false;
+    seen.add(at);
+  }
+  return true;
+}
+
+// formatValue for a printed field: a unit, currency, conversion target or exchange rate the user cannot see is left out,
+// and an amount whose conversion needs one prints unconverted.
+export function formatVisible(state: RenderState, raw: unknown, key: string | undefined, format?: ValueFormat, values: CmsValues = state.values, item?: CmsValues, options?: FormatOptions): string {
+  const hidden = (k?: string) => !!k && !canSee(state, k);
+  let variable = key ? state.index[key] : undefined;
+  let opts = options;
+  const noCurrency = hidden(variable?.currency_key);
+  if (variable && (noCurrency || hidden(variable.unit_key)))
+    variable = { ...variable, currency_key: noCurrency ? undefined : variable.currency_key, unit_key: hidden(variable.unit_key) ? undefined : variable.unit_key };
+  if (opts?.convert && (noCurrency || [opts.convert.to_key, RATES_KEY, BASE_CURRENCY_KEY].some(hidden))) opts = { ...opts, convert: undefined };
+  if (hidden(opts?.unit_to_key)) opts = { ...opts, unit_to_key: undefined };
+  return formatValue(raw, variable, format, values, item, opts);
 }
 
 export const canSeeFormula = (state: RenderState, expr: string) => formulaKeys(expr).every((k) => canSee(state, k));
@@ -219,7 +239,7 @@ export function TokenText({
           const refs = formulaRefs(part.expr);
           const fns = formulaFunctions(part.expr);
           if (typeof value === "number" && refs.length && refs.every((k) => index[k]?.type === "amount") && !["count", "words", "days_between", "upper", "convert"].some((f) => fns.includes(f)))
-            return <span key={i}>{formatValue(value, index[refs[0]], format, values, item, options)}</span>;
+            return <span key={i}>{formatVisible(state, value, refs[0], format, values, item, options)}</span>;
           // A number with its own format or options (decimals, how zero prints) uses them; otherwise the plain default.
           if (typeof value === "number" && ((format && format !== "auto") || (options && Object.keys(options).length)))
             return <span key={i}>{formatValue(value, undefined, format && format !== "auto" ? format : state.grouping === "international" ? "number_intl" : "number", values, item, options)}</span>;
@@ -234,7 +254,7 @@ export function TokenText({
               {index[part.key]?.label ?? part.key}
             </span>
           );
-        return <span key={i}>{formatValue(raw, index[part.key], format, values, item, options)}</span>;
+        return <span key={i}>{formatVisible(state, raw, part.key, format, values, item, options)}</span>;
       })}
     </>
   );

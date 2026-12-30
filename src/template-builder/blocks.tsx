@@ -4,7 +4,7 @@ import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { Barcode, QrCode } from "./barcode";
 import { evaluateFormula, listValue } from "./formula";
 import { safeSrc } from "./assets";
-import { Block, canSee, canSeeFormula, Chip, conditionHolds, groupHolds, linesWithValues, listOf, TokenText, useRenderState, type Align, type BlockStyle, type RenderState } from "./render";
+import { Block, canSee, canSeeFormula, Chip, conditionHolds, formatVisible, groupHolds, linesWithValues, listOf, TokenText, useRenderState, type Align, type BlockStyle, type RenderState } from "./render";
 import type { CmsValues } from "./types";
 import { converterFor, formatFormulaResult, formatValue, isEmpty, lookup, PRINTED_ON_KEY, splitTokens, type Condition, type RuleGroup, type Rules, type ValueFormat } from "./values";
 
@@ -23,7 +23,7 @@ export function resolveText(text: string, state: RenderState, item?: CmsValues):
       }
       if (mode === "names") return `[${index[part.key]?.label ?? part.key}]`;
       if (!canSee(state, part.key)) return "Ø";
-      return formatValue(lookup(values, part.key, item), index[part.key], "auto", values, item);
+      return formatVisible(state, lookup(values, part.key, item), part.key, "auto", values, item);
     })
     .join("");
 }
@@ -126,7 +126,7 @@ export function FieldBlock(p: FieldProps & Editing) {
     const parts = filled
       .map((v) => {
         if (!canSee(state, v.key)) return p.rules?.if_cant_see === "blank" ? "" : "Ø";
-        const text = formatValue(lookup(values, v.key), index[v.key], p.format, values, undefined, p.format_options);
+        const text = formatVisible(state, lookup(values, v.key), v.key, p.format, values, undefined, p.format_options);
         return text ? `${v.prefix ?? ""}${text}${v.suffix ?? ""}` : "";
       })
       .filter(Boolean);

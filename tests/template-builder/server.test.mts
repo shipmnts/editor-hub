@@ -669,3 +669,30 @@ test("a page number block that prints {today} asks for the host's print date", (
   assert.ok(used("{today}").includes("document.printed_on"));
   assert.ok(!used("{page} / {pages}").includes("document.printed_on"));
 });
+
+test("a restricted list hides its count and the lists inside it; a restricted unit or currency is left out", () => {
+  const permission = "rates.view";
+  const vars = [
+    {
+      label: "Order",
+      variables: [
+        { key: "order.jobs", label: "Jobs", type: "list", permission, fields: [{ key: "job.no", label: "No", type: "text" }, { key: "job.lines", label: "Lines", type: "list", fields: [{ key: "line.qty", label: "Qty", type: "number" }] }] },
+        { key: "order.weight", label: "Weight", type: "number", unit_key: "order.unit" },
+        { key: "order.unit", label: "Unit", type: "text", permission },
+        { key: "order.total", label: "Total", type: "amount", currency_key: "order.currency" },
+        { key: "order.currency", label: "Currency", type: "text", permission },
+      ],
+    },
+  ];
+  const vals = { "order.jobs": [{ "job.no": "J1", "job.lines": [] }, { "job.no": "J2", "job.lines": [] }], "line.qty": 777, "order.weight": 5, "order.unit": "KGS", "order.total": 1200, "order.currency": "EUR" };
+  const text = (value: string, permissions: string[], props = {}) =>
+    (server.renderHtml({ content: designOf([{ type: "Text", props: { ...server.componentDefaults("Text"), id: "x", text: value, ...props } }]) }, vals, { fragment: true, variables: vars, user: { id: "u", name: "U", permissions } }) as string).replace(/<[^>]+>/g, "").trim();
+  assert.equal(text("{order.jobs.count}", [permission]), "2");
+  assert.equal(text("{order.jobs.count}", []), "Ø");
+  assert.equal(text("{line.qty}", [permission]), "777");
+  assert.equal(text("{line.qty}", []), "Ø");
+  assert.equal(text("{order.weight}", [permission]), "5 KGS");
+  assert.equal(text("{order.weight}", []), "5");
+  assert.equal(text("{order.total}", [permission]), "EUR 1,200.00");
+  assert.equal(text("{order.total}", []), "1,200.00");
+});
