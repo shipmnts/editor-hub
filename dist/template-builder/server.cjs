@@ -4122,6 +4122,10 @@ function keysIn(value, into) {
         value.forEach((v) => keysIn(v, into));
     }
     else if (value && typeof value === "object") {
+        // {today} in a page number block, also one inside a header, footer or column, prints the host's print date.
+        const block = value;
+        if (block.type === "PageNo" && String(block.props?.text ?? "").includes("{today}"))
+            into.add(PRINTED_ON_KEY);
         Object.entries(value).forEach(([k, v]) => {
             // A merge's covered cells are not printed, so their text uses no variables.
             if (k === "covered_text")
@@ -4138,9 +4142,7 @@ function keysIn(value, into) {
 }
 function componentVariables(component) {
     const keys = new Set();
-    keysIn(component.props, keys);
-    if (component.type === "PageNo" && String(component.props.text ?? "").includes("{today}"))
-        keys.add(PRINTED_ON_KEY);
+    keysIn(component, keys);
     return [...keys];
 }
 function variablesUsed(content) {
@@ -4351,7 +4353,7 @@ function TokenText({ text, item, format, options, mask = "mask", values: scope, 
                     return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatVisible(state, value, refs[0], format, values, item, options) }, i);
                 // A number with its own format or options (decimals, how zero prints) uses them; otherwise the plain default.
                 if (typeof value === "number" && ((format && format !== "auto") || (options && Object.keys(options).length)))
-                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(value, undefined, format && format !== "auto" ? format : state.grouping === "international" ? "number_intl" : "number", values, item, options) }, i);
+                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatVisible(state, value, undefined, format && format !== "auto" ? format : state.grouping === "international" ? "number_intl" : "number", values, item, options) }, i);
                 return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatFormulaResult(value, state.grouping) }, i);
             }
             if (mode === "names")
