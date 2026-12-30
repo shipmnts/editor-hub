@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  parseClipboardTable,
   applyMinWidths,
   expandColumns,
   applyTableEdit,
@@ -248,4 +249,8 @@ test("with a column cap, the repeated columns leave room for one other in each p
   assert.deepEqual(wideChunks(p, [0, 1, 2], 186), [[0], [1], [2]]);
   const p2 = { wide: { when_too_wide: "split", repeat_columns: 1, max_columns: 2 }, grid: { columns: 3, rows: [] } } as never;
   assert.deepEqual(wideChunks(p2, [0, 1, 2], 186), [[0, 1], [0, 2]]);
+});
+
+test("cells pasted from a spreadsheet keep the spaces that indent them", () => {
+  assert.deepEqual(parseClipboardTable("Total\t100 \r\n  Subtotal\t40\r\n"), [["Total", "100"], ["  Subtotal", "40"]]);
 });

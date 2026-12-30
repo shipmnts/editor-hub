@@ -100,4 +100,5 @@ test("uploaded images used by a design, at any depth, each once", async () => {
 test("custom widths must be finite", () => {
   assert.equal(parseWidths("Infinity,1"), null);
   assert.equal(parseWidths("1e400,1"), null);
+  assert.equal(parseWidths("1e308,1e308"), null);
 });

@@ -65,6 +65,13 @@ test("a field named like an object property reads nothing", () => {
   assert.equal(evaluateFormula("constructor", scope({})).value, undefined);
 });
 
+test("amounts in words from 1,000 crore count the crore part in words", () => {
+  assert.equal(amountInWords(999e7), "Nine Hundred Ninety Nine Crore Only");
+  assert.equal(amountInWords(1000e7), "One Thousand Crore Only");
+  assert.equal(amountInWords(25340e7 + 1205000.5), "Twenty Five Thousand Three Hundred Forty Crore Twelve Lakh Five Thousand and Fifty Paise Only");
+  assert.equal(amountInWords(100000e7), "One Lakh Crore Only");
+});
+
 test("amounts in words round to paise / cents before splitting, so the whole amount carries", () => {
   assert.equal(amountInWords(1.999), "Two Only");
   assert.equal(amountInWords(-1.996), "Minus Two Only");

@@ -346,6 +346,14 @@ function belowThousand(n: number): string {
   return [h ? `${ONES[h]} Hundred` : "", rest ? belowHundred(rest) : ""].filter(Boolean).join(" ");
 }
 
+// A whole number in crore, lakh and thousand; the crore part is itself counted this way (One Thousand Crore).
+function indianWords(n: number): string {
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  return [crore ? `${indianWords(crore)} Crore` : "", lakh ? `${belowHundred(lakh)} Lakh` : "", thousand ? `${belowHundred(thousand)} Thousand` : "", belowThousand(n % 1000)].filter(Boolean).join(" ");
+}
+
 // Indian grouping (lakh, crore), as Indian business documents print amounts.
 export function amountInWords(amount: number): string {
   if (!Number.isFinite(amount)) return "";
@@ -353,21 +361,10 @@ export function amountInWords(amount: number): string {
   const abs = Math.abs(amount);
   // Rounded to paise first, so 1.999 is Two (not One and 100 paise).
   const minor = Math.round(abs * 100);
-  let whole = Math.floor(minor / 100);
+  const whole = Math.floor(minor / 100);
   const paise = minor % 100;
   if (whole === 0 && paise === 0) return "Zero Only";
-  const parts: string[] = [];
-  const crore = Math.floor(whole / 10000000);
-  whole %= 10000000;
-  const lakh = Math.floor(whole / 100000);
-  whole %= 100000;
-  const thousand = Math.floor(whole / 1000);
-  whole %= 1000;
-  if (crore) parts.push(`${belowThousand(crore)} Crore`);
-  if (lakh) parts.push(`${belowHundred(lakh)} Lakh`);
-  if (thousand) parts.push(`${belowHundred(thousand)} Thousand`);
-  if (whole) parts.push(belowThousand(whole));
-  let text = parts.join(" ");
+  let text = indianWords(whole);
   if (paise) text += `${text ? " and " : ""}${belowHundred(paise)} Paise`;
   return `${negative ? "Minus " : ""}${text} Only`;
 }

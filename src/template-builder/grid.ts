@@ -4,13 +4,13 @@ export type GridRange = { r1: number; r2: number; c1: number; c2: number };
 export type GridRowIndexes = { header_rows: number; repeat_from: number; repeat_to: number; sub_row?: number; group_total_row?: number };
 type Cells = TableGrid["rows"];
 
-// Rows and cells copied from a spreadsheet: lines of tab-separated text.
+// Rows and cells copied from a spreadsheet: lines of tab-separated text. Leading spaces stay: they indent the text.
 export const parseClipboardTable = (text: string): string[][] =>
   text
     .replace(/\r/g, "")
     .replace(/\n$/, "")
     .split("\n")
-    .map((line) => line.split("\t").map((c) => c.trim()));
+    .map((line) => line.split("\t").map((c) => c.trimEnd()));
 
 // Header rows, the repeating rows and the sub-row are row numbers, so they move with an added or removed row.
 export function shiftRowIndexes(ix: GridRowIndexes, at: number, delta: 1 | -1): GridRowIndexes {
