@@ -37,7 +37,7 @@ export function printPages(win: Window, pages: HTMLElement, root: Partial<RootPr
   }, 300);
 }
 
-// Test Word: a .docx built from the same pages (see docx.ts). The Word library loads on first use.
+// Test Word: a .docx built from the same pages (see docx.ts).
 export async function downloadWord(pages: HTMLElement, root: Partial<RootProps>, fileName: string) {
   const { renderDocxBlob } = await import("./docx");
   const blob = await renderDocxBlob(pages, root, root.title || fileName);

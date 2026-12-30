@@ -6,7 +6,7 @@ import { plainToRich, richToPlain } from "./rich";
 import { shiftWidths } from "./grid";
 import { AssetPicker, FormatEditor, NumberInput, PxRange, Row, RuleGroupEditor, RulesEditor, Seg, Select, TableGridEditor, TextInput, TextSizeRange, TextWithVariables, toPx, Toggle, useFields, VariableSelect } from "./fields";
 import type { BlockStyle } from "./render";
-import { annexureDefaults, TABLE_FORMATS, type TableProps } from "./table";
+import { annexureDefaults, CARRY_LABELS, TABLE_FORMATS, type TableProps } from "./table";
 import {
   COLUMN_PRESETS,
   COLUMN_TYPES,
@@ -604,7 +604,7 @@ export const CONTENT: Record<string, (p: Props, set: Set) => ReactNode> = {
       <Row label="Colour">
         <input type="color" className="cms-color" value={p.color || "#555555"} onChange={(e) => set({ color: e.target.value })} />
       </Row>
-      <div className="cms-row__hint">Prints on every page by default (Rules › Print on). Test Word leaves margin text out for now.</div>
+      <div className="cms-row__hint">Prints on every page by default (Rules › Print on).</div>
     </>
   ),
   ...Object.fromEntries(Object.keys(COLUMN_TYPES).map((type) => [type, (p: Props, set: Set) => <ColumnsContent p={p as Props & { layout: ColumnsLayout; widths: string }} set={set} />])),
@@ -1090,6 +1090,16 @@ export function StyleTab({ style = {}, set, table }: { style?: BlockStyle; set: 
                 filter={(v) => ["number", "amount"].includes(v.type)}
               />
             </Row>
+          )}
+          {table.p.carry_field && (
+            <>
+              <Row label="Running total label at the end of the page">
+                <TextInput value={table.p.carry_end_label ?? CARRY_LABELS.end} onChange={(carry_end_label) => table.set({ carry_end_label })} />
+              </Row>
+              <Row label="Running total label at the top of the next page">
+                <TextInput value={table.p.carry_top_label ?? CARRY_LABELS.top} onChange={(carry_top_label) => table.set({ carry_top_label })} />
+              </Row>
+            </>
           )}
           <Row label="Text at the end of the page">
             <TextInput value={table.p.end_text} onChange={(end_text) => table.set({ end_text })} />

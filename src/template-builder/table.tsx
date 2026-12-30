@@ -70,6 +70,9 @@ export type TableProps = {
   header_fill: string;
   end_text: string;
   top_text: string;
+  // The words before the running total (carry_field); absent = Carried forward / Brought forward.
+  carry_end_label?: string;
+  carry_top_label?: string;
   // Printed in the group heading row; empty prints the Group by value.
   group_heading?: string;
   // A row outside the repeating rows printed after each group, with totals over that group's items only.
@@ -195,6 +198,9 @@ export function withDataColumns<T extends TableProps>(p: T, state: Pick<RenderSt
   const exp = expandColumns(p.grid, p.widths, (key) => listValue(state.values[key]));
   return exp ? { ...p, grid: exp.grid, widths: exp.widths, _col: exp } : p;
 }
+
+export const CARRY_LABELS = { end: "Carried forward", top: "Brought forward" };
+const carryText = (label: string, total: string) => (label ? `${label}: ${total}` : total);
 
 export function tableChunks(raw: TableProps, state: RenderState): number[][] {
   const p = withDataColumns(raw, state);
@@ -826,7 +832,7 @@ export function TableBlock(props: TableProps & { id: string; editing: boolean; u
     <Block rules={p.rules} style={p.style} editing={p.editing} usedKeys={p.usedKeys}>
       {slice?.continued && !(slice.annex?.role === "annex" && slice.annex.first) && (p.top_text || carried(slice.from) !== null) && (
         <div className="cms-table__cont">
-          {[p.top_text, carried(slice.from) !== null ? `Brought forward: ${carried(slice.from)}` : ""].filter(Boolean).join(" · ")}
+          {[p.top_text, carried(slice.from) !== null ? carryText(p.carry_top_label ?? CARRY_LABELS.top, carried(slice.from)!) : ""].filter(Boolean).join(" · ")}
         </div>
       )}
       {slice?.annex?.role === "annex" && slice.annex.first && (
@@ -856,7 +862,7 @@ export function TableBlock(props: TableProps & { id: string; editing: boolean; u
       )}
       {slice?.continues && (p.end_text || carried(slice.to) !== null) && (
         <div className="cms-table__cont">
-          {[p.end_text, carried(slice.to) !== null ? `Carried forward: ${carried(slice.to)}` : ""].filter(Boolean).join(" · ")}
+          {[p.end_text, carried(slice.to) !== null ? carryText(p.carry_end_label ?? CARRY_LABELS.end, carried(slice.to)!) : ""].filter(Boolean).join(" · ")}
         </div>
       )}
     </Block>

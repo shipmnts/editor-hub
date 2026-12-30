@@ -398,7 +398,7 @@ textarea.cms-input {
 }
 
 /* Puck copies the host app's styles into the canvas iframe. Hosts that lock html/body scrolling
-   (manage-UI's index.css does) would otherwise stop the page from scrolling inside the canvas.
+   would otherwise stop the page from scrolling inside the canvas.
    Only the iframe window may scroll: Puck places its hover and selection overlays from the window's
    scroll position, so a scrolling body would leave them in the wrong place. */
 html:has(> body > #frame-root) {

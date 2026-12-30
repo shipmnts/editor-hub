@@ -83,12 +83,20 @@ function dataUrlBytes(url: string): Uint8Array {
   return out;
 }
 
+// A server that never answers must not hold up the whole file: the picture is left out after this long.
+const IMAGE_TIMEOUT_MS = 10_000;
+
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
+    const done = (result: HTMLImageElement | null) => {
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => done(null), IMAGE_TIMEOUT_MS);
     img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onload = () => done(img);
+    img.onerror = () => done(null);
     img.src = src;
   });
 }
@@ -643,7 +651,6 @@ async function buildDocx(pages: HTMLElement, root: PageSetup, title: string): Pr
   for (const page of sheets) sections.push(await sectionOf(page, root));
   const doc = new Document({
     title: stripXmlControl(title),
-    creator: "Document CMS",
     styles: { default: { document: { run: { font: root.font || "Arial", size: Math.round((root.base_pt ?? 9) * 2) } } } },
     sections,
   });

@@ -17,7 +17,7 @@ import { PUCK_VERSION, schemaToSave } from "./version";
 import { COLUMN_SLOTS, COLUMN_TYPES, columnPercents, equalWidths, insertColumn, isColumns, removeColumn, rowLike, type ColumnsProps } from "./columns";
 import { assetsUsed, type CmsAsset } from "./assets";
 import { applyTableEdit, normalizeDesign, spanCells, type TableEdit } from "./grid";
-import { applyPrintOptions, buildIndex, exampleValues, isEmpty, optionDefaults, optionUsage, optionVariables, OPTION_PREFIX, TYPE_QUANTITY, splitApplicable, variablesUsed, withDependencies, type RenderMode } from "./values";
+import { applyPrintOptions, buildIndex, exampleValues, formatValue, isEmpty, optionDefaults, optionUsage, optionVariables, OPTION_PREFIX, TYPE_QUANTITY, splitApplicable, variablesUsed, withDependencies, type RenderMode } from "./values";
 import type {
   CmsComponentData,
   CmsDesignContent,
@@ -531,7 +531,7 @@ function listTable(list: CmsVariable): Partial<TableProps> {
   };
 }
 
-const ORIGIN_LABEL: Record<string, string> = { print_form: "Typed at print", calculated: "Calculated", external: "From finance" };
+const ORIGIN_LABEL: Record<string, string> = { print_form: "Typed at print", calculated: "Calculated", external: "From another system" };
 
 function DataTab({ readOnly }: { readOnly: boolean }) {
   const insert = useInsert();
@@ -965,6 +965,14 @@ function OptionInputs({
   parts: Parts;
 }) {
   const { Select } = useUi();
+  const { index } = useFields();
+  // An item is named by its list's own fields, never by one that needs a permission.
+  const itemLabel = (source: string, item: CmsValues) =>
+    Object.values(index)
+      .filter((f) => f.listKey === source && f.type !== "list" && !f.permission && !isEmpty(item[f.key]) && typeof item[f.key] !== "object")
+      .slice(0, 2)
+      .map((f) => formatValue(item[f.key], f, "auto", item))
+      .join(" · ");
   const set = (id: string, v: unknown) => onChange({ ...values, [id]: v });
   if (!options.length) return <p className="cms-tb-hint">This template has no print options. Add them on the Print options tab.</p>;
   return (
@@ -1010,10 +1018,10 @@ function OptionInputs({
                           const all = sourceItems(o.source || "").map((_, j) => j);
                           const base = picked.length ? picked : all;
                           const next = e.target.checked ? [...base, i] : base.filter((x) => x !== i);
-                          set(o.id, next.length === all.length ? [] : next.sort());
+                          set(o.id, next.length === all.length ? [] : next.sort((a, b) => a - b));
                         }}
                       />
-                      <span>{Object.values(item).filter((x) => typeof x !== "object").slice(0, 2).join(" · ") || `Item ${i + 1}`}</span>
+                      <span>{itemLabel(o.source || "", item) || `Item ${i + 1}`}</span>
                     </label>
                   );
                 })}
@@ -1138,8 +1146,9 @@ export function CmsTemplateBuilder({
     if (loadedSample.current !== sample) {
       loadedSample.current = sample;
       setRecordData({});
-      setRecordState({ sample, status: "loading" });
     }
+    // Test PDF and Word wait for the new values, also when the same record reloads.
+    setRecordState({ sample, status: "loading" });
     recordValues(sample, used ? used.split("|") : [], optionValues).then(
       (v) => {
         if (!live) return;
