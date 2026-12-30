@@ -1,0 +1,119 @@
+// Renders a design with a record's values to printable HTML with the builder's own blocks, without a DOM. The print page
+// (printPage.tsx) uses it in Chrome; the tests use its Node build, which is not part of the package's exports.
+// Node has no layout, so the pages flow (Chrome breaks them) unless `plan`, the pages a browser measured, is passed.
+import { createElement, Fragment } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { assertRenderable } from "./version";
+import { BAND_TYPES, Bands, builderConfig, PinnedLayer, PINNED_TYPES, pageSize, resolveRoot, StaticBlock, themeVars, type RootProps } from "./config";
+import { normalizeDesign } from "./grid";
+import { EMPTY_PARTS, RenderContext, type RenderState } from "./render";
+import { fromPagePlan, PlanPages, type CmsPagePlan } from "./paginate";
+import { assetMap, type CmsAsset } from "./assets";
+import { cleanDesign } from "./safe";
+import type { CmsComponentData, CmsDesign, CmsPagePart, CmsPreviewUser, CmsValues, CmsVariableGroup } from "./types";
+import { applyPrintOptions, buildIndex, optionDefaults, type Rules } from "./values";
+
+export type RenderHtmlOptions = {
+  variables?: CmsVariableGroup[];
+  printOptions?: Record<string, unknown>;
+  pageParts?: { headers: CmsPagePart[]; footers: CmsPagePart[] };
+  // Without a user, fields and blocks that need a permission are hidden.
+  user?: CmsPreviewUser;
+  assets?: CmsAsset[];
+  // The builder's CSS (dist/template-builder/style.css); read from next to this file when not given.
+  css?: string;
+  title?: string;
+  // Only the document's body markup, without <html>, <head> or the CSS.
+  fragment?: boolean;
+  // The pages measured in a browser for this design and these values; without it the pages flow (see above).
+  plan?: CmsPagePlan;
+};
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+function defaultCss(): string {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const fs = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const path = require("path") as typeof import("path");
+    return fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+// Old saved designs with merged cells are converted first.
+export function migrateDesign(design: CmsDesign): CmsDesign {
+  return { ...design, content: normalizeDesign(design.content) };
+}
+
+export function renderHtml(design: CmsDesign, values: CmsValues, options: RenderHtmlOptions = {}): string {
+  assertRenderable(design);
+  const data = cleanDesign(migrateDesign(design).content);
+  const root = resolveRoot(data.root?.props as Partial<RootProps>);
+  const content = (data.content || []) as CmsComponentData[];
+  const index = buildIndex(options.variables ?? [], [], root.print_options);
+  const opts = { ...optionDefaults(root.print_options), ...options.printOptions };
+  // Print options as option.<id>; a record picker prints only the items picked, as in the builder's preview.
+  const withOptions = applyPrintOptions(values, root.print_options ?? [], opts);
+  const { width, height } = pageSize(root);
+  const state: RenderState = {
+    mode: "values",
+    values: withOptions,
+    index,
+    invalid: [],
+    user: options.user,
+    parts: options.pageParts ? cleanDesign(options.pageParts) : EMPTY_PARTS,
+    assets: assetMap(options.assets),
+    content,
+    page: { number: 1, total: 1 },
+    printable_mm: width - root.margin_mm * 2,
+    base_pt: root.base_pt,
+    grouping: root.number_grouping,
+  };
+  const printOn = (c: CmsComponentData) => ((c.props.rules || {}) as Rules).print_on ?? "once";
+  const flow = content.filter((c) => !BAND_TYPES.includes(c.type) && !PINNED_TYPES.includes(c.type));
+  // "Every page" and "page 2 onwards" blocks print once here; "last page" blocks print at the end.
+  const body = flow.filter((c) => printOn(c) !== "last" && printOn(c) !== "not_first");
+  const last = flow.filter((c) => printOn(c) === "last");
+  const page = createElement(
+    "div",
+    {
+      className: "cms-page cms-page--server",
+      style: { width: `${width - root.margin_mm * 2}mm`, position: "relative", fontSize: `${root.base_pt}pt`, fontFamily: root.font || undefined, ...themeVars(root) },
+    },
+    createElement(PinnedLayer, { content: content.filter((c) => PINNED_TYPES.includes(c.type)), page: 1, total: 1 }),
+    createElement(Bands, { content, kind: "Header", page: 1, total: 1 }),
+    createElement("div", { className: "cms-page__body" }, ...body.map((c) => createElement(StaticBlock, { key: c.props.id, component: c }))),
+    ...last.map((c) => createElement(StaticBlock, { key: c.props.id, component: c })),
+    createElement("div", { className: "cms-page__foot" }, createElement(Bands, { content, kind: "Footer", page: 1, total: 1 }))
+  );
+  const planned = options.plan?.pages?.length ? fromPagePlan(options.plan, content) : null;
+  const tree = planned
+    ? createElement("div", { className: "cms-pages cms-pages--server" }, createElement(PlanPages, { content, root, plan: planned }))
+    : createElement(Fragment, null, page);
+  // The page setup travels with the markup (a data attribute, not a script) for the Word script (docx-page.js).
+  const setup = JSON.stringify({ paper: root.paper, orientation: root.orientation, margin_mm: root.margin_mm, font: root.font, base_pt: root.base_pt });
+  const markup = renderToStaticMarkup(createElement("div", { className: "cms-doc", "data-cms-page": setup }, createElement(RenderContext.Provider, { value: state }, tree)));
+  if (options.fragment) return markup;
+  const css = options.css ?? defaultCss();
+  const pageCss = planned
+    ? `@page{size:${width}mm ${height}mm;margin:0}` +
+      `html,body{margin:0;padding:0}.cms-pages--server{display:block;padding:0;gap:0;background:none}` +
+      `.cms-pages--server>.cms-page{box-shadow:none;margin:0;break-after:page;overflow:hidden;box-sizing:border-box}` +
+      `.cms-pages--server>.cms-page:last-child{break-after:auto}`
+    : `@page{size:${width}mm ${height}mm;margin:${root.margin_mm}mm}` +
+      `html,body{margin:0;padding:0}.cms-page--server{box-shadow:none;margin:0;padding:0;min-height:0}` +
+      `thead{display:table-header-group}tr{break-inside:avoid}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(options.title ?? "Document")}</title><style>${css}\n${pageCss}</style></head><body>${markup}</body></html>`;
+}
+
+// The rest is for the tests, which run against the built file (server.cjs).
+export { SCHEMA_VERSION } from "./version";
+export { applyPrintOptions, evaluateCondition, evaluateGroup, formatValue, variablesUsed } from "./values";
+export const COMPONENT_TYPES = Object.keys(builderConfig.components);
+export function componentDefaults(type: string): Record<string, unknown> {
+  const c = (builderConfig.components as Record<string, { defaultProps?: Record<string, unknown> }>)[type];
+  return JSON.parse(JSON.stringify(c?.defaultProps ?? {}));
+}

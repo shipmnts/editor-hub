@@ -1,0 +1,4 @@
+/* Puck's stylesheet without its remote font import: documents and the editor load nothing from another domain (the
+   print service may have no internet access, and a Content Security Policy would block it). */
+@import "@puckeditor/core/no-external.css";
+@import "./builder.css";

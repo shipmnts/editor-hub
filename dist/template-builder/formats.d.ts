@@ -1,0 +1,43 @@
+export declare const MONTHS: string[];
+export declare const ordinal: (d: number) => string;
+export type DateStyle = "date" | "date_ordinal" | "date_numeric" | "datetime" | "date_slash" | "date_long" | "date_us" | "date_iso" | "time";
+export declare const DATE_STYLES: DateStyle[];
+export declare function formatDate(raw: unknown, style: DateStyle): string;
+export declare function formatNumber(raw: unknown, minDecimals: number, maxDecimals: number, locale: string, grouping?: boolean): string;
+export declare function roundMoney(n: number, decimals?: number): number;
+export type TextCase = "upper" | "lower" | "title";
+export declare function applyCase(text: string, c?: TextCase): string;
+export type Rates = Record<string, number>;
+export declare function convertAmount(amount: number, from: string, to: string, rates: Rates, fromRate?: number): number | null;
+export declare function ratesFrom(list: unknown, base?: unknown, currencyKey?: string, rateKey?: string): Rates;
+export declare const RATES_KEY = "company.exchange_rates";
+export declare const BASE_CURRENCY_KEY = "company.default_currency";
+export type CurrencyConvert = {
+    to?: string;
+    to_key?: string;
+    show_original?: boolean;
+};
+export type FormatOptions = {
+    decimals?: number;
+    zero?: "show" | "empty" | "dash";
+    case?: TextCase;
+    convert?: CurrencyConvert;
+    unit_to?: UnitTo;
+    unit_to_key?: string;
+    list_max?: number;
+    list_more?: string;
+    list_join?: ListJoin;
+    as_text?: boolean;
+    empty_text?: string;
+    new_line_after?: boolean;
+};
+export type ListJoin = "comma" | "newline" | "slash" | "and";
+export declare const DEFAULT_LIST_MORE = "and {n} more";
+export declare function joinList(items: string[], opts?: Pick<FormatOptions, "list_max" | "list_more" | "list_join">): string;
+export type UnitTo = "kg" | "lb" | "mt" | "cbm" | "cft";
+export declare const unitOf: (text: unknown) => UnitTo | undefined;
+export declare function convertUnit(value: number, unit: unknown, to: UnitTo): {
+    value: number;
+    unit: string;
+} | null;
+export declare const zeroText: (opts?: FormatOptions) => "" | "–" | null;

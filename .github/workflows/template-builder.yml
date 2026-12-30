@@ -1,0 +1,52 @@
+# Template builder checks on every pull request that touches it: the tests, and that the committed dist/ was built
+# from the sources in the same pull request.
+name: Template builder
+
+on:
+  pull_request:
+    paths:
+      - "src/template-builder/**"
+      - "tests/**"
+      - "dist/template-builder/**"
+      - "dist-manifest.json"
+      - "scripts/**"
+      - "webpack/**"
+      - "webpack.config.js"
+      - "package.json"
+      - "yarn.lock"
+      - "tsconfig*.json"
+      - "playground/**"
+      - ".github/**"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          # Node's test runner strips TypeScript types from Node 22.18 on.
+          node-version: "22"
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - name: Types
+        run: npx tsc --noEmit -p tsconfig.template-builder.json
+      - name: dist/ matches its sources
+        run: yarn check:dist
+      # React is a peer dependency; the server and component tests need it. It goes in a folder of its own so
+      # package.json and yarn.lock, which the dist manifest hashes, stay as committed.
+      - name: React for the tests
+        run: npm install --prefix "$RUNNER_TEMP/react" --no-save --no-package-lock react@18.3.1 react-dom@18.3.1
+      - name: Tests
+        run: NODE_PATH="$RUNNER_TEMP/react/node_modules" yarn test
+      # The committed dist/ must be what these sources build to (the manifest above only compares hashes the last build
+      # wrote). print-page.js bundles React, so the build uses the React 18.3.1 installed above. A file the build adds
+      # (untracked) or removes fails the check as well as a changed one.
+      - name: dist/ rebuilds to the committed files
+        run: |
+          BUNDLED_REACT_DIR="$RUNNER_TEMP/react/node_modules" yarn build
+          changes="$(git status --porcelain --untracked-files=all -- dist dist-manifest.json)"
+          if [ -n "$changes" ]; then echo "$changes"; git diff --stat -- dist dist-manifest.json; exit 1; fi

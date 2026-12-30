@@ -21,6 +21,9 @@
   },
   "exclude": [
     "node_modules",
+    "src/template-builder",
+    "playground",
+    "dist",
     "lib",
     "esm",
     "tests",
