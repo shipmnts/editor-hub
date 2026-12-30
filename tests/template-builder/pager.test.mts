@@ -108,14 +108,33 @@ test("an annexure that keeps its first items in place", () => {
   assert.equal(plan.pages[1].items[0].slice?.from, 4);
 });
 
+test("items kept in place that are taller than a page go to the annexure, so no row is lost", () => {
+  const plan = (h: number, before = 0) => {
+    const t = { head: 0, rows: rows(6, h) };
+    const blocks = [...(before ? [block("a")] : []), table("t", { annexed: true, keepFirst: true, maxItems: 4 })];
+    const items = planPages(input(blocks), measures({ a: before, "t:note": 15 }, { t, "t:annex": t })).pages.flatMap((p) => p.items);
+    return items.filter((i) => i.slice).map((i) => `${i.slice!.annex?.role}:${i.slice!.from}-${Math.min(6, i.slice!.to)}`);
+  };
+  assert.deepEqual(plan(200), ["in_place:0-4", "annex:4-6"]);
+  assert.deepEqual(plan(300), ["in_place:0-3", "annex:3-6"]);
+  assert.deepEqual(plan(300, 500), ["in_place:0-3", "annex:3-6"]);
+  assert.equal(plan(1100)[0], "note:0-6");
+});
+
+test("what follows a last row taller than a page starts on a new page", () => {
+  const plan = (h: number) => shape(planPages(input([table("t"), block("a")]), measures({ a: 100 }, { t: { head: 0, rows: [...rows(1, 300), ...rows(1, h)] } })));
+  assert.deepEqual(plan(900), [["0:0-1"], ["0:1-2", "1"]]);
+  assert.deepEqual(plan(1100), [["0:0-1"], ["0:1-2"], ["1"]]);
+});
+
 test("letters go on after Z", () => {
   assert.deepEqual([0, 25, 26, 51, 52].map(letterAt), ["A", "Z", "AA", "AZ", "BA"]);
 });
 
 test("a kept-together annexure or block longer than a page adds no empty page after it", () => {
   const t = { head: 0, rows: rows(11, 100) };
-  const annex = planPages(input([table("t", { annexed: true }, { keepTogether: true })]), measures({ "t:note": 15 }, { t, "t:annex": t }));
-  assert.ok(annex.pages.every((p) => p.items.length > 0));
+  const annex = planPages(input([table("t", { annexed: true, keepTogether: true })]), measures({ "t:note": 15 }, { t, "t:annex": t }));
+  assert.deepEqual(annex.pages.map((p) => p.items.map((i) => i.slice?.annex?.role)), [["note"], ["annex"]]);
   assert.equal(planPages(input([block("a")]), measures({ a: 1100 })).pages.length, 1);
 });
 

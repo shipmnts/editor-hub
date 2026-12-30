@@ -121,10 +121,15 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
         });
         cut = [...starts].reverse().find((s) => s > 0 && s <= fit) ?? -1;
       } else if (t.keepFirst) cut = starts[Math.max(0, t.maxItems ?? 0)] ?? -1;
+      const inPlace = (to: number) => head + rows.slice(0, to).reduce((s, r) => s + r.h, 0) + note;
+      // Items kept in place are never split, so those that do not fit the page they print on go to the annexure too.
       if (cut > 0) {
-        const height = head + rows.slice(0, cut).reduce((s, r) => s + r.h, 0) + note;
+        const room = current().items.length && inPlace(cut) > left ? capacity(pages.length, designPage) : left;
+        if (inPlace(cut) > room) cut = [...starts].reverse().find((s) => s > 0 && s < cut && inPlace(s) <= room) ?? -1;
+      }
+      if (cut > 0) {
         annexes.push({ b, letter, from: cut });
-        placeWhole({ index: b.index, slice: { from: 0, to: cut, continued: false, continues: false, annex: { letter, role: "in_place" } } }, height);
+        placeWhole({ index: b.index, slice: { from: 0, to: cut, continued: false, continues: false, annex: { letter, role: "in_place" } } }, inPlace(cut));
         return;
       }
       annexes.push({ b, letter, from: 0 });
@@ -241,6 +246,8 @@ export function planPages(input: PagerInput, m: PagerMeasures): PagerPlan {
           newPage();
           continue;
         }
+        // A row taller than a page leaves no room after it.
+        room -= heights[from];
         to = from + 1;
       }
       current().items.push({ index: b.index, slice: { from, to, continued, continues: to < heights.length, ...annex(from === startRow) } });
