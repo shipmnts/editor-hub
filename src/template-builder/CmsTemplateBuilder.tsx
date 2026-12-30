@@ -15,7 +15,7 @@ import { tableDefaults, type TableProps } from "./table";
 import { UiContext, uiState, useUi } from "./ui";
 import { PUCK_VERSION, schemaToSave } from "./version";
 import { COLUMN_SLOTS, COLUMN_TYPES, columnPercents, equalWidths, insertColumn, isColumns, removeColumn, rowLike, type ColumnsProps } from "./columns";
-import { assetsUsed, type CmsAsset } from "./assets";
+import { assetsUsed, assetMap, type CmsAsset } from "./assets";
 import { applyTableEdit, normalizeDesign, parseClipboardTable, spanCells, type TableEdit } from "./grid";
 import { applyPrintOptions, buildIndex, exampleValues, formatValue, isEmpty, optionDefaults, optionUsage, optionVariables, OPTION_PREFIX, TYPE_QUANTITY, splitApplicable, variablesUsed, withDependencies, type RenderMode } from "./values";
 import type {
@@ -1172,7 +1172,7 @@ export function CmsTemplateBuilder({
       live = false;
     };
   }, [assetSource]);
-  const assetUrls = useMemo(() => Object.fromEntries(assetList.map((a) => [a.id, a.url])), [assetList]);
+  const assetUrls = useMemo(() => assetMap(assetList), [assetList]);
   const upload = useMemo(
     () =>
       assetSource
