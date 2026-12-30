@@ -1,6 +1,6 @@
 {
  "inputs": {
-  "src/template-builder/CmsTemplateBuilder.tsx": "d37de32975bbd06845a7e3a3aeb8a763263fdf5470bb06f94cf00fdb6a96ff9b",
+  "src/template-builder/CmsTemplateBuilder.tsx": "3f1f8d2d61897e2c2d7f6bfd84def2922f60295fe7e1b8cee5e528429cffa4d7",
   "src/template-builder/CmsTemplatePreview.tsx": "cee8c685f1ddc77cd5c92d8a4511becdf2f12e6fa2459e96bbe342c24e7f02ef",
   "src/template-builder/assets.ts": "717ee008166a9034de24fec7550efd100175fab2c76d368eec5ef39a11ce0610",
   "src/template-builder/barcode.tsx": "3ed7a11af67312837f90a83a78ab0ee93e8c20523c7ccc3a0572cc1c256f12be",
@@ -70,9 +70,9 @@
   "dist/template-builder/formats.d.ts": "dacab6d513203e3c72f139fb517672f48098c4a58556ea227df190ef9a68cea3",
   "dist/template-builder/formula.d.ts": "cc94aeaef7c4e2d59efa986210f7e83b8f4c57ba1ad9d11e66952d7ad19e8e23",
   "dist/template-builder/grid.d.ts": "190e94fcf2c956d6aee36af352391d3a05ec5fda90012e1fb11ef1d3ee54efaa",
-  "dist/template-builder/index.cjs": "480d972464c36c6f8da4029b5528c4285a933b3a795d91401e7b2b6ad606a1a4",
+  "dist/template-builder/index.cjs": "d92a8a80f5817760bc7dc83ad633f9d885b4199c0ca527cfc379bd103b2d04e1",
   "dist/template-builder/index.d.ts": "5db78024d05ace50ed7cf5a4dcf8421b221505685a103a5795787be65d315c42",
-  "dist/template-builder/index.mjs": "311ab5c42be984752389f8fd96e919a7d87c0c0520e4a52c392e452d19861516",
+  "dist/template-builder/index.mjs": "a4612683f98e7588dd435092ae50e572e25b7f3b8c42fc583c03fe7b66b754d5",
   "dist/template-builder/output.d.ts": "fa9a24429c713c1196d6393ce2c753da9ad6cf21fcc8dcb6670e97d188668f82",
   "dist/template-builder/pager.d.ts": "2d21001bda118c3c9476267cba20e434a550fec90110de1e8ed86e21b8070fa8",
   "dist/template-builder/pages.d.ts": "ab9b2c6a498bb3bd9fd5fe9c959ea4161dd3d00552d7b75c4a0514c1ae003cfb",
