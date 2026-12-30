@@ -1,4 +1,4 @@
-import { amountInWordsIntl, evaluateFormula, formulaFunctions, formulaRefs, hasOwn } from "./formula";
+import { amountInWordsIntl, evaluateFormula, formulaFunctions, formulaRefs, groupingLocale, hasOwn, type NumberGrouping } from "./formula";
 import { applyCase, BASE_CURRENCY_KEY, convertAmount, convertUnit, DATE_STYLES, formatDate, formatNumber, joinList, RATES_KEY, ratesFrom, roundMoney, unitOf, zeroText, type DateStyle, type FormatOptions } from "./formats";
 import type { CmsComponentData, CmsDesignContent, CmsPrintOption, CmsValues, CmsVariable, CmsVariableGroup } from "./types";
 
@@ -268,11 +268,11 @@ function formatOne(raw: unknown, variable: VariableEntry | undefined, format: Va
   return applyCase(out, opts.case);
 }
 
-export type NumberGrouping = "indian" | "international";
+export type { NumberGrouping };
 
 export function formatFormulaResult(value: unknown, grouping: NumberGrouping = "indian"): string {
   if (value === null || value === undefined) return "";
-  if (typeof value === "number") return value.toLocaleString(grouping === "international" ? "en-US" : "en-IN", { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
+  if (typeof value === "number") return value.toLocaleString(groupingLocale(grouping), { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return String(value);
 }

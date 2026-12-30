@@ -19,7 +19,7 @@ export function resolveText(text: string, state: RenderState, item?: CmsValues):
       if (part.kind === "formula") {
         if (mode === "names") return `[= ${part.expr}]`;
         if (!canSeeFormula(state, part.expr)) return "Ø";
-        return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) }).value, state.grouping);
+        return formatFormulaResult(evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values), grouping: state.grouping }).value, state.grouping);
       }
       if (mode === "names") return `[${index[part.key]?.label ?? part.key}]`;
       if (!canSee(state, part.key)) return "Ø";

@@ -18,6 +18,8 @@ export type FormulaScope = {
   listOf: (key: string) => string | undefined;
   // Converts an amount between currencies with the record's rates (null when a rate is missing); convert() needs it.
   convert?: (amount: number, from: string, to: string) => number | null;
+  // How sum_by() groups the digits of its totals; the template's setting.
+  grouping?: NumberGrouping;
 };
 
 export const FORMULA_FUNCTIONS = ["sum", "sum_by", "count", "min", "max", "avg", "round", "if", "days_between", "words", "words_intl", "upper", "convert", "lookup"] as const;
@@ -141,6 +143,9 @@ export function parseFormula(src: string): Node {
   return node;
 }
 
+export type NumberGrouping = "indian" | "international";
+export const groupingLocale = (grouping?: NumberGrouping) => (grouping === "international" ? "en-US" : "en-IN");
+
 export const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
 // A list value from a record: anything that is not an array is an empty list, and items that are not objects are left out.
@@ -212,7 +217,7 @@ function evalNode(node: Node, scope: FormulaScope): unknown {
           totals.set(key, (totals.get(key) ?? 0) + toNum(field ? it[field] : it));
         });
         return [...totals.entries()]
-          .map(([code, n]) => `${code ? `${code} ` : ""}${n.toLocaleString(code === "INR" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+          .map(([code, n]) => `${code ? `${code} ` : ""}${n.toLocaleString(groupingLocale(scope.grouping), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
           .join(" + ");
       }
       if (["sum", "count", "min", "max", "avg"].includes(fn)) {

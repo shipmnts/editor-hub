@@ -213,7 +213,7 @@ export function TokenText({
         if (part.kind === "formula") {
           if (mode === "names") return <FormulaChip key={i} expr={part.expr} />;
           if (!canSeeFormula(state, part.expr)) return <span key={i}>{mask === "blank" ? "" : "Ø"}</span>;
-          const { value, error } = evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values) });
+          const { value, error } = evaluateFormula(part.expr, { values, item, listOf: listOf(index), convert: converterFor(values), grouping: state.grouping });
           if (error) return <span key={i}>#ERR</span>;
           // A total or difference of amounts prints as an amount (currency, two decimals) like the fields it adds up.
           const refs = formulaRefs(part.expr);

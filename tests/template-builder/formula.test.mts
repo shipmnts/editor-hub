@@ -14,6 +14,9 @@ test("arithmetic, comparisons and functions", () => {
   assert.equal(evaluateFormula("count(charge.amount)", scope({ charges })).value, 3);
   assert.equal(evaluateFormula("max(charge.amount)", scope({ charges })).value, 100);
   assert.equal(evaluateFormula("sum_by(charge.amount, charge.currency)", scope({ charges })).value, "USD 120.00 + INR 50.00");
+  const big = { charges: [{ "charge.amount": 1234567, "charge.currency": "USD" }] };
+  assert.equal(evaluateFormula("sum_by(charge.amount, charge.currency)", { ...scope(big), grouping: "international" }).value, "USD 1,234,567.00");
+  assert.equal(evaluateFormula("sum_by(charge.amount, charge.currency)", scope(big)).value, "USD 12,34,567.00");
 });
 
 test("formulas never run code", () => {
