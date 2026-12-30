@@ -515,6 +515,15 @@ test("a table cell's number options apply to a formula's result", () => {
   assert.deepEqual(cells, ["", "2.500"]);
 });
 
+test("{today} prints the host's print date, or the local date, never the UTC one", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-01-05T03:30:00Z") });
+  const d = designOf([{ type: "PageNo", props: { ...server.componentDefaults("PageNo"), id: "p", text: "{today}" } }]);
+  const text = (values: Record<string, unknown>) => (server.renderHtml({ content: d }, values, { fragment: true }) as string).match(/\d\d-[A-Z][a-z]{2}-\d{4}/)?.[0];
+  // The tests run in Los Angeles, where it is still the 4th.
+  assert.equal(text({}), "04-Jan-2026");
+  assert.equal(text({ "document.printed_on": "2026-01-05" }), "05-Jan-2026");
+});
+
 test("without a user, restricted fields and blocks are hidden", () => {
   const vars = [{ label: "Order", variables: [{ key: "order.cost", label: "Cost", type: "number", permission: "rates.view" }] }];
   const block = (type: string, props: Record<string, unknown>) => ({ type, props: { ...server.componentDefaults(type), ...props } });

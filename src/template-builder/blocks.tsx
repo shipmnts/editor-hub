@@ -6,7 +6,7 @@ import { evaluateFormula, listValue } from "./formula";
 import { safeSrc } from "./assets";
 import { Block, canSee, canSeeFormula, Chip, conditionHolds, groupHolds, linesWithValues, listOf, TokenText, useRenderState, type Align, type BlockStyle, type RenderState } from "./render";
 import type { CmsValues } from "./types";
-import { converterFor, formatFormulaResult, formatValue, isEmpty, lookup, splitTokens, type Condition, type RuleGroup, type Rules, type ValueFormat } from "./values";
+import { converterFor, formatFormulaResult, formatValue, isEmpty, lookup, PRINTED_ON_KEY, splitTokens, type Condition, type RuleGroup, type Rules, type ValueFormat } from "./values";
 
 type Common = { style?: BlockStyle; rules?: Rules };
 type Editing = { editing: boolean; usedKeys: string[] };
@@ -334,9 +334,15 @@ export function TermsBlock(p: TermsProps & Editing) {
 // start_at: the number the first page shows (e.g. 2 when a cover letter is printed separately).
 export type PageNoProps = Common & { text: string; date_format: ValueFormat; start_at?: number };
 
+// The local clock as an ISO date-time. toISOString() is UTC, which is still yesterday in the early morning east of it.
+function localNow(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 export function PageNoBlock(p: PageNoProps & Editing) {
-  const { page } = useRenderState();
-  const today = formatValue(new Date().toISOString(), { key: "", label: "", type: "date", groupLabel: "" }, p.date_format === "auto" ? "date" : p.date_format);
+  const { page, values } = useRenderState();
+  const today = formatValue(values[PRINTED_ON_KEY] || localNow(), { key: "", label: "", type: "date", groupLabel: "" }, p.date_format === "auto" ? "date" : p.date_format);
   const offset = (p.start_at ?? 1) - 1;
   const numbers: Record<string, number> = { "{page}": (page?.number ?? 1) + offset, "{pages}": (page?.total ?? 1) + offset };
   // data-cms-field lets the Word file use real page-number fields (they follow edits made in Word); a block that

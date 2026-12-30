@@ -159,6 +159,9 @@ export const VALUE_FORMATS: { value: ValueFormat; label: string }[] = [
   { value: "title", label: "Title Case" },
 ];
 
+// The print date the host gives with the values, in the tenant's time zone; {today} prints it.
+export const PRINTED_ON_KEY = "document.printed_on";
+
 // The company's exchange rates in the record: a list of { currency, to_base } with the company currency as the base.
 export { BASE_CURRENCY_KEY, RATES_KEY };
 export const ratesOf = (values: CmsValues) => ratesFrom(values[RATES_KEY], values[BASE_CURRENCY_KEY]);
