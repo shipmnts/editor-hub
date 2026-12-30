@@ -2571,12 +2571,12 @@ const canvasSheets = store((a, b) => a === b, 1);
 ;// external "react-dom"
 const external_react_dom_namespaceObject = require("react-dom");
 ;// ./src/template-builder/grid.ts
-// Rows and cells copied from a spreadsheet: lines of tab-separated text.
+// Rows and cells copied from a spreadsheet: lines of tab-separated text. Leading spaces stay: they indent the text.
 const parseClipboardTable = (text) => text
     .replace(/\r/g, "")
     .replace(/\n$/, "")
     .split("\n")
-    .map((line) => line.split("\t").map((c) => c.trim()));
+    .map((line) => line.split("\t").map((c) => c.trimEnd()));
 // Header rows, the repeating rows and the sub-row are row numbers, so they move with an added or removed row.
 function shiftRowIndexes(ix, at, delta) {
     const move = (i) => (delta > 0 ? (i >= at ? i + 1 : i) : i > at ? i - 1 : i);
@@ -3128,10 +3128,16 @@ function planPages(input, m) {
             }
             else if (t.keepFirst)
                 cut = starts[Math.max(0, t.maxItems ?? 0)] ?? -1;
+            const inPlace = (to) => head + rows.slice(0, to).reduce((s, r) => s + r.h, 0) + note;
+            // Items kept in place are never split, so those that do not fit the page they print on go to the annexure too.
             if (cut > 0) {
-                const height = head + rows.slice(0, cut).reduce((s, r) => s + r.h, 0) + note;
+                const room = current().items.length && inPlace(cut) > left ? capacity(pages.length, designPage) : left;
+                if (inPlace(cut) > room)
+                    cut = [...starts].reverse().find((s) => s > 0 && s < cut && inPlace(s) <= room) ?? -1;
+            }
+            if (cut > 0) {
                 annexes.push({ b, letter, from: cut });
-                placeWhole({ index: b.index, slice: { from: 0, to: cut, continued: false, continues: false, annex: { letter, role: "in_place" } } }, height);
+                placeWhole({ index: b.index, slice: { from: 0, to: cut, continued: false, continues: false, annex: { letter, role: "in_place" } } }, inPlace(cut));
                 return;
             }
             annexes.push({ b, letter, from: 0 });
@@ -3254,6 +3260,8 @@ function planPages(input, m) {
                     newPage();
                     continue;
                 }
+                // A row taller than a page leaves no room after it.
+                room -= heights[from];
                 to = from + 1;
             }
             current().items.push({ index: b.index, slice: { from, to, continued, continues: to < heights.length, ...annex(from === startRow) } });
@@ -3605,6 +3613,13 @@ function belowThousand(n) {
     const rest = n % 100;
     return [h ? `${ONES[h]} Hundred` : "", rest ? belowHundred(rest) : ""].filter(Boolean).join(" ");
 }
+// A whole number in crore, lakh and thousand; the crore part is itself counted this way (One Thousand Crore).
+function indianWords(n) {
+    const crore = Math.floor(n / 10000000);
+    const lakh = Math.floor((n % 10000000) / 100000);
+    const thousand = Math.floor((n % 100000) / 1000);
+    return [crore ? `${indianWords(crore)} Crore` : "", lakh ? `${belowHundred(lakh)} Lakh` : "", thousand ? `${belowHundred(thousand)} Thousand` : "", belowThousand(n % 1000)].filter(Boolean).join(" ");
+}
 // Indian grouping (lakh, crore), as Indian business documents print amounts.
 function amountInWords(amount) {
     if (!Number.isFinite(amount))
@@ -3613,26 +3628,11 @@ function amountInWords(amount) {
     const abs = Math.abs(amount);
     // Rounded to paise first, so 1.999 is Two (not One and 100 paise).
     const minor = Math.round(abs * 100);
-    let whole = Math.floor(minor / 100);
+    const whole = Math.floor(minor / 100);
     const paise = minor % 100;
     if (whole === 0 && paise === 0)
         return "Zero Only";
-    const parts = [];
-    const crore = Math.floor(whole / 10000000);
-    whole %= 10000000;
-    const lakh = Math.floor(whole / 100000);
-    whole %= 100000;
-    const thousand = Math.floor(whole / 1000);
-    whole %= 1000;
-    if (crore)
-        parts.push(`${belowThousand(crore)} Crore`);
-    if (lakh)
-        parts.push(`${belowHundred(lakh)} Lakh`);
-    if (thousand)
-        parts.push(`${belowHundred(thousand)} Thousand`);
-    if (whole)
-        parts.push(belowThousand(whole));
-    let text = parts.join(" ");
+    let text = indianWords(whole);
     if (paise)
         text += `${text ? " and " : ""}${belowHundred(paise)} Paise`;
     return `${negative ? "Minus " : ""}${text} Only`;
@@ -4139,6 +4139,8 @@ function keysIn(value, into) {
 function componentVariables(component) {
     const keys = new Set();
     keysIn(component.props, keys);
+    if (component.type === "PageNo" && String(component.props.text ?? "").includes("{today}"))
+        keys.add(PRINTED_ON_KEY);
     return [...keys];
 }
 function variablesUsed(content) {
@@ -4278,10 +4280,30 @@ function styleCss(style = {}) {
 // The one permission check. A caller that passes no user gets nothing restricted; only the builder's "All fields" view
 // is unrestricted.
 const holds = (state, permission) => !permission || state.mode === "names" || !!state.unrestricted || !!state.user?.permissions.includes(permission);
-// A list's permission covers the fields of its items too.
+// A list's permission covers its count, the fields of its items and the lists inside them.
 function canSee(state, key) {
-    const field = state.index[key];
-    return holds(state, field?.permission) && (!field?.listKey || holds(state, state.index[field.listKey]?.permission));
+    let at = key && !state.index[key] && key.endsWith(".count") ? key.slice(0, -".count".length) : key;
+    for (const seen = new Set(); at && !seen.has(at); at = state.index[at]?.listKey) {
+        if (!holds(state, state.index[at]?.permission))
+            return false;
+        seen.add(at);
+    }
+    return true;
+}
+// formatValue for a printed field: a unit, currency, conversion target or exchange rate the user cannot see is left out,
+// and an amount whose conversion needs one prints unconverted.
+function formatVisible(state, raw, key, format, values = state.values, item, options) {
+    const hidden = (k) => !!k && !canSee(state, k);
+    let variable = key ? state.index[key] : undefined;
+    let opts = options;
+    const noCurrency = hidden(variable?.currency_key);
+    if (variable && (noCurrency || hidden(variable.unit_key)))
+        variable = { ...variable, currency_key: noCurrency ? undefined : variable.currency_key, unit_key: hidden(variable.unit_key) ? undefined : variable.unit_key };
+    if (opts?.convert && (noCurrency || [opts.convert.to_key, RATES_KEY, BASE_CURRENCY_KEY].some(hidden)))
+        opts = { ...opts, convert: undefined };
+    if (hidden(opts?.unit_to_key))
+        opts = { ...opts, unit_to_key: undefined };
+    return formatValue(raw, variable, format, values, item, opts);
 }
 const canSeeFormula = (state, expr) => formulaKeys(expr).every((k) => canSee(state, k));
 const groupHolds = (state, group, item) => evaluateGroup(group, state.values, item, (k) => canSee(state, k));
@@ -4326,7 +4348,7 @@ function TokenText({ text, item, format, options, mask = "mask", values: scope, 
                 const refs = formulaRefs(part.expr);
                 const fns = formulaFunctions(part.expr);
                 if (typeof value === "number" && refs.length && refs.every((k) => index[k]?.type === "amount") && !["count", "words", "days_between", "upper", "convert"].some((f) => fns.includes(f)))
-                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(value, index[refs[0]], format, values, item, options) }, i);
+                    return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatVisible(state, value, refs[0], format, values, item, options) }, i);
                 // A number with its own format or options (decimals, how zero prints) uses them; otherwise the plain default.
                 if (typeof value === "number" && ((format && format !== "auto") || (options && Object.keys(options).length)))
                     return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(value, undefined, format && format !== "auto" ? format : state.grouping === "international" ? "number_intl" : "number", values, item, options) }, i);
@@ -4339,7 +4361,7 @@ function TokenText({ text, item, format, options, mask = "mask", values: scope, 
             const raw = lookup(values, part.key, item);
             if (isEmpty(raw) && state.required?.includes(part.key))
                 return ((0,jsx_runtime_namespaceObject.jsx)("span", { className: "cms-missing", title: "Required: fill it on the record before printing", children: index[part.key]?.label ?? part.key }, i));
-            return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatValue(raw, index[part.key], format, values, item, options) }, i);
+            return (0,jsx_runtime_namespaceObject.jsx)("span", { children: formatVisible(state, raw, part.key, format, values, item, options) }, i);
         }) }));
 }
 // Text with empty lines removed: a line whose fields are all empty does not print. A field the user cannot see counts
@@ -5158,7 +5180,7 @@ function resolveText(text, state, item) {
             return `[${index[part.key]?.label ?? part.key}]`;
         if (!canSee(state, part.key))
             return "Ø";
-        return formatValue(lookup(values, part.key, item), index[part.key], "auto", values, item);
+        return formatVisible(state, lookup(values, part.key, item), part.key, "auto", values, item);
     })
         .join("");
 }
@@ -5198,7 +5220,7 @@ function FieldBlock(p) {
             .map((v) => {
             if (!canSee(state, v.key))
                 return p.rules?.if_cant_see === "blank" ? "" : "Ø";
-            const text = formatValue(lookup(values, v.key), index[v.key], p.format, values, undefined, p.format_options);
+            const text = formatVisible(state, lookup(values, v.key), v.key, p.format, values, undefined, p.format_options);
             return text ? `${v.prefix ?? ""}${text}${v.suffix ?? ""}` : "";
         })
             .filter(Boolean);
@@ -6690,7 +6712,7 @@ function TableBlock(props) {
         if (!canSee(state, p.carry_field))
             return p.rules?.if_cant_see === "blank" ? "" : "Ø";
         const sum = body.slice(0, n).reduce((acc, row) => acc + (row.carry ?? 0), 0);
-        return formatValue(Math.round(sum * 100) / 100, state.index[p.carry_field], undefined, state.values) || "0";
+        return formatVisible(state, Math.round(sum * 100) / 100, p.carry_field) || "0";
     };
     const tableEl = ((0,jsx_runtime_namespaceObject.jsxs)("table", { ref: tableRef, onClick: live ? onCellClick : undefined, onDoubleClick: live ? onCellDoubleClick : undefined, onContextMenu: live ? onCellMenu : undefined, className: cls, style: shrink ? { ...tableCss({ ...p, width: "full" }), fontSize: `${shrink.scale}em` } : p.fit_columns ? { ...tableCss(p), tableLayout: "auto" } : tableCss(p), children: [widths && widths.length === columns ? ((0,jsx_runtime_namespaceObject.jsx)("colgroup", { children: widths.map((w, i) => ((0,jsx_runtime_namespaceObject.jsx)("col", { style: w ? { width: w } : undefined }, i))) })) : (resizable && ((0,jsx_runtime_namespaceObject.jsx)("colgroup", { children: Array.from({ length: columns }, (_, i) => ((0,jsx_runtime_namespaceObject.jsx)("col", {}, i))) }))), shownHeader.length > 0 && ((0,jsx_runtime_namespaceObject.jsx)("thead", { children: shownHeader.map((row) => ((0,jsx_runtime_namespaceObject.jsx)("tr", { style: height(row), children: row.cells.map((c, i) => cell(c, i, row)) }, row.key))) })), (0,jsx_runtime_namespaceObject.jsx)("tbody", { children: shownBody.map((row, i) => {
                     const n = (slice?.from ?? 0) + i;
@@ -6794,7 +6816,8 @@ const columnsDefaults = (layout) => ({
 // "28, 72" → [28, 72]; null unless 1–6 positive numbers.
 function parseWidths(text) {
     const parts = (text || "").split(/[,/]/).map((t) => Number(t.trim()));
-    return parts.length >= 1 && parts.length <= MAX_COLUMNS && parts.every((w) => Number.isFinite(w) && w > 0) ? parts : null;
+    const total = parts.reduce((a, b) => a + b, 0);
+    return parts.length <= MAX_COLUMNS && Number.isFinite(total) && parts.every((w) => w > 0) ? parts : null;
 }
 // The columns' widths in %, from the preset or the custom widths (an invalid custom value falls back to 2 equal).
 function columnPercents(p) {
@@ -7721,6 +7744,7 @@ function Item({ placed }) {
         return (0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: placed.c });
     return ((0,jsx_runtime_namespaceObject.jsx)(RenderContext.Provider, { value: { ...state, slices: { ...state.slices, [placed.c.props.id]: placed.slice } }, children: (0,jsx_runtime_namespaceObject.jsx)(StaticBlock, { component: placed.c }) }));
 }
+const PICTURE_WAIT_MS = 10000;
 function PagedView({ content, root, onReady, onPlan, requestId = 0, }) {
     const state = paginate_useRenderState();
     const [plan, setPlan] = paginate_useState(null);
@@ -7742,11 +7766,23 @@ function PagedView({ content, root, onReady, onPlan, requestId = 0, }) {
         onPlan?.(toPagePlan(next));
     };
     const pagesRef = paginate_useRef(null);
+    const latestOnReady = paginate_useRef(onReady);
+    latestOnReady.current = onReady;
+    const waiting = paginate_useRef(null);
     useLayoutEffect(() => {
+        const ready = () => pagesRef.current && latestOnReady.current?.(pagesRef.current);
+        if (!plan || !pagesRef.current || !onReady)
+            return;
+        if (measureSettled(pagesRef.current)) {
+            ready();
+            return;
+        }
         // A plan made while pictures or fonts are still loading is not handed out: their loading plans the pages again,
-        // and this runs once more with that plan.
-        if (plan && pagesRef.current && onReady && measureSettled(pagesRef.current))
-            onReady(pagesRef.current);
+        // and this runs once more with that plan. A picture that never answers holds a request up only this long.
+        if (waiting.current?.id !== requestId)
+            waiting.current = { id: requestId, until: Date.now() + PICTURE_WAIT_MS };
+        const timer = setTimeout(ready, Math.max(0, waiting.current.until - Date.now()));
+        return () => clearTimeout(timer);
     }, [plan, requestId]);
     const { width } = paginate_pageSize(root);
     return (paginate_jsxs("div", { className: "cms-pages", ref: pagesRef, children: [paginate_jsx(paginate_RenderContext.Provider, { value: { ...state, paginated: true, page: { number: 1, total: 1 }, printable_mm: width - root.margin_mm * 2, base_pt: root.base_pt }, children: paginate_jsx(Measure, { content: content, root: root, onMeasured: onMeasured, onReflow: () => setReflows((n) => n + 1) }) }), plan && paginate_jsx(PlanPages, { content: content, root: root, plan: plan })] }));
