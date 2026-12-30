@@ -232,6 +232,8 @@ function Item({ placed }: { placed: Placed }) {
   );
 }
 
+const PICTURE_WAIT_MS = 10_000;
+
 export function PagedView({
   content,
   root,
@@ -266,10 +268,21 @@ export function PagedView({
     onPlan?.(toPagePlan(next));
   };
   const pagesRef = useRef<HTMLDivElement>(null);
+  const latestOnReady = useRef(onReady);
+  latestOnReady.current = onReady;
+  const waiting = useRef<{ id: number; until: number } | null>(null);
   useLayoutEffect(() => {
+    const ready = () => pagesRef.current && latestOnReady.current?.(pagesRef.current);
+    if (!plan || !pagesRef.current || !onReady) return;
+    if (measureSettled(pagesRef.current)) {
+      ready();
+      return;
+    }
     // A plan made while pictures or fonts are still loading is not handed out: their loading plans the pages again,
-    // and this runs once more with that plan.
-    if (plan && pagesRef.current && onReady && measureSettled(pagesRef.current)) onReady(pagesRef.current);
+    // and this runs once more with that plan. A picture that never answers holds a request up only this long.
+    if (waiting.current?.id !== requestId) waiting.current = { id: requestId, until: Date.now() + PICTURE_WAIT_MS };
+    const timer = setTimeout(ready, Math.max(0, waiting.current.until - Date.now()));
+    return () => clearTimeout(timer);
   }, [plan, requestId]);
   const { width } = pageSize(root);
   return (

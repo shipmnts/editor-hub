@@ -1112,10 +1112,10 @@ export function CmsTemplateBuilder({
   const [records, setRecords] = useState<CmsSampleRecord[]>([]);
   const [sample, setSample] = useState<Sample>("names");
   const [userId, setUserId] = useState("");
-  const [recordData, setRecordData] = useState<CmsValues>({});
-  // Which record recordData belongs to: another record's values never preview or print while one loads or fails.
-  const [recordState, setRecordState] = useState<{ sample: Sample; status: "loading" | "ready" | "error" } | null>(null);
-  const loadedSample = useRef<Sample | null>(null);
+  // The values last loaded, and the record they belong to: another record's values never show.
+  const [loaded, setLoaded] = useState<{ sample: Sample; values: CmsValues } | null>(null);
+  // How the last request for values ended.
+  const [answered, setAnswered] = useState<{ request: object; ok: boolean } | null>(null);
   const [chosen, setChosen] = useState<Record<string, unknown>>({});
   const [guides, setGuides] = useState(false);
   const [output, setOutput] = useState<{ purpose: "view" | "pdf" | "word"; win?: Window | null; data: CmsDesignContent; request: number } | null>(null);
@@ -1132,35 +1132,37 @@ export function CmsTemplateBuilder({
 
   const optionValues = useMemo(() => ({ ...optionDefaults(printOptions), ...chosen }), [optionsKey, chosen]);
 
+  // A new object for each record, field list or print option change: values answer the request they were asked with.
+  const request = useMemo(() => ({}), [sample, used, recordValues, optionValues]);
+  const onRecord = sample !== "names" && sample !== "dummy";
   useEffect(() => {
-    if (sample === "names" || sample === "dummy" || !recordValues) return;
+    if (!onRecord || !recordValues) return;
     let live = true;
-    // Another record's values are dropped at once; the same record keeps its values while print options reload them.
-    if (loadedSample.current !== sample) {
-      loadedSample.current = sample;
-      setRecordData({});
-    }
-    // Test PDF and Word wait for the new values, also when the same record reloads.
-    setRecordState({ sample, status: "loading" });
     recordValues(sample, used ? used.split("|") : [], optionValues).then(
       (v) => {
         if (!live) return;
-        setRecordData(v);
-        setRecordState({ sample, status: "ready" });
+        setLoaded({ sample, values: v });
+        setAnswered({ request, ok: true });
       },
-      () => live && setRecordState({ sample, status: "error" })
+      () => live && setAnswered({ request, ok: false })
     );
     return () => {
       live = false;
     };
-  }, [sample, used, recordValues, optionValues]);
+  }, [request]);
+  const recordStatus = !onRecord || !recordValues ? "ready" : answered?.request !== request ? "loading" : answered.ok ? "ready" : "error";
 
   const mode2: RenderMode = sample === "names" ? "names" : "values";
   const user = previewUsers.find((u) => u.id === userId);
-  const values = useMemo(() => {
-    const base = sample === "dummy" || sample === "names" ? dummy : recordData;
-    return applyPrintOptions(base, printOptions, optionValues);
-  }, [sample, dummy, recordData, optionValues, optionsKey]);
+  // values: what prints. pickable: the same before record pickers narrow their lists, so a pick's position stays the same.
+  const { values, pickable } = useMemo(() => {
+    const base = !onRecord ? dummy : loaded?.sample === sample ? loaded.values : {};
+    return {
+      values: applyPrintOptions(base, printOptions, optionValues),
+      pickable: applyPrintOptions(base, printOptions.filter((o) => o.type !== "record_picker"), optionValues),
+    };
+  }, [sample, dummy, loaded, optionValues, optionsKey]);
+  const sourceItems = (key?: string) => (key && Array.isArray(pickable[key]) ? (pickable[key] as CmsValues[]) : []);
 
   const [assetList, setAssetList] = useState<CmsAsset[]>([]);
   useEffect(() => {
@@ -1188,10 +1190,9 @@ export function CmsTemplateBuilder({
   );
   const letterHead = String(printOptions.find((o) => o.type === "letter_head") ? optionValues[printOptions.find((o) => o.type === "letter_head")!.id] ?? "" : "");
   const landscape = printOptions.some((o) => o.type === "landscape" && !!optionValues[o.id]);
-  const pickerItems = (o: CmsPrintOption) => (((sample === "dummy" || sample === "names" ? dummy : recordData)[o.source || ""] as unknown[]) || []).length;
   // A record picker saves [] for "all items", so a required one is missing only when the list has no items.
   const missingRequired = [
-    ...printOptions.filter((o) => o.required && (o.type === "record_picker" ? !pickerItems(o) : isEmpty(optionValues[o.id]))).map((o) => o.label),
+    ...printOptions.filter((o) => o.required && (o.type === "record_picker" ? !sourceItems(o.source).length : isEmpty(optionValues[o.id]))).map((o) => o.label),
     ...(mode2 === "values" ? requiredKeys.filter((k) => isEmpty(values[k])).map((k) => index[k]?.label ?? k) : []),
   ];
   const previewState = useMemo<RenderState>(() => ({ ...renderState, mode: "values", values, guides: false, letterHead }), [renderState, values, letterHead]);
@@ -1212,12 +1213,7 @@ export function CmsTemplateBuilder({
     [onChange, index, schema]
   );
 
-  const recordBlock =
-    sample !== "dummy" && sample !== "names" && recordValues && (recordState?.sample !== sample || recordState.status !== "ready")
-      ? recordState?.sample === sample && recordState.status === "error"
-        ? "The record's values could not be loaded"
-        : "Loading the record…"
-      : null;
+  const recordBlock = recordStatus === "error" ? "The record's values could not be loaded" : recordStatus === "loading" ? "Loading the record…" : null;
   const blocked = missingRequired.length > 0 || !!recordBlock;
   const startOutput = (purpose: "view" | "pdf" | "word") => {
     if (purpose !== "view" && blocked) {
@@ -1229,8 +1225,19 @@ export function CmsTemplateBuilder({
     setOutput((prev) => ({ purpose, win, data, request: (prev?.request ?? 0) + 1 }));
   };
 
+  const cancelOutput = () => {
+    output?.win?.close();
+    setOutput((prev) => prev && { ...prev, purpose: "view", win: undefined });
+  };
+  // A test print still waiting when a print option changes waits for the new values too; it stops when they fail to load.
+  useEffect(() => {
+    if (output && output.purpose !== "view" && recordStatus === "error") cancelOutput();
+  }, [output, recordStatus]);
+
   const onPagesReady = (el: HTMLDivElement) => {
     if (!output) return;
+    if (output.purpose !== "view" && recordStatus !== "ready") return;
+    if (output.purpose !== "view" && blocked) return cancelOutput();
     const outRoot = outputRoot(output.data);
     if (output.purpose === "pdf" && output.win) printPages(output.win, el, outRoot);
     if (output.purpose === "word") void downloadWord(el, outRoot, (outRoot.title || "cms-template").replace(/[^\w-]+/g, "-").toLowerCase()).catch((e) => console.error("Test Word failed", e));
@@ -1305,7 +1312,7 @@ export function CmsTemplateBuilder({
                       options={printOptions}
                       values={optionValues}
                       onChange={setChosen}
-                      sourceItems={(key) => ((sample === "dummy" || sample === "names" ? dummy : recordData)[key] as CmsValues[]) || []}
+                      sourceItems={sourceItems}
                       parts={pageParts}
                     />
                   </aside>
