@@ -65,8 +65,8 @@ export function parseInline(line: string): Inline[] {
     if (ch === "{") {
       const end = line.indexOf("}", i);
       if (end > 0) {
-        // Earlier versions escaped inside tokens ({party.contact\_name}); a token never holds an escape.
-        buf += line.slice(i, end + 1).replace(/\\([*_\\])/g, "$1");
+        // Earlier versions escaped inside tokens ({party.contact\_name}). Quoted text in a formula keeps its backslashes.
+        buf += line.slice(i, end + 1).replace(/"[^"]*"|'[^']*'|\\([*_\\])/g, (m, c?: string) => c ?? m);
         i = end + 1;
         continue;
       }

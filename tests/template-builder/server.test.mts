@@ -622,6 +622,11 @@ test("two record pickers on one list keep the items both picked, by position in 
   assert.deepEqual(out["order.items"], ["B"]);
 });
 
+test("a record picker also narrows a list typed in another print option", () => {
+  const options = [{ id: "p", label: "Pick", type: "record_picker", source: "option.rows" }, { id: "rows", label: "Rows", type: "table_input" }];
+  assert.deepEqual(server.applyPrintOptions({}, options, { rows: ["A", "B"], p: [1] })["option.rows"], ["B"]);
+});
+
 test("only {page} and {pages} become page-number fields", () => {
   const d = { engine: "puck", engine_version: "0.23.0", content: designOf([{ type: "PageNo", props: { ...server.componentDefaults("PageNo"), id: "pn", text: "constructor {page}" } }]) };
   const html: string = server.renderHtml(d, {}, { fragment: true });

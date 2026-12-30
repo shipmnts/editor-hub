@@ -58,6 +58,12 @@ test("turning formatting on leaves field and formula tokens as they are", () => 
   assert.equal(richToPlain(rich), plain);
 });
 
+test("quoted text in a formula keeps its backslashes", () => {
+  const formula = '{=upper("a\\_b")}';
+  assert.equal(parseInline(formula)[0].text, formula);
+  assert.equal(richToPlain(plainToRich(formula)), formula);
+});
+
 test("a token escaped by an earlier version reads as the field it names", () => {
   assert.deepEqual(parseInline("{party.contact\\_name} {=qty\\*rate}"), [{ text: "{party.contact_name} {=qty*rate}", marks: [] }]);
 });
